@@ -133,6 +133,8 @@ export interface PlanetParams {
   craterScale?: number;
   /** Shapes broad ocean basins and coherent landmasses (Earth-like hypsometry). Range 0..1. Default: 0.75. */
   continents?: number;
+  /** Drainage network cut into slopes (branching gullies), seen up close (0 = off) — Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail Range 0..1. Default: 0.5. */
+  erosion?: number;
   /** Degrees (3/4 light from the default camera) Range 0..360. Default: 100. */
   sunAzimuth?: number;
   /** Sun elevation Range -30..90. Default: 18. */
@@ -161,27 +163,39 @@ export interface PlanetParams {
   tempBias?: number;
   /** Frequency of the moisture field Range 0.5..5. Default: 2. */
   moistureScale?: number;
-  /** Cold + dry biome colour (sRGB albedo). Default: [0.5, 0.48, 0.41]. */
+  /** Cold + dry biome colour (sRGB albedo). Default: [0.42, 0.4, 0.32]. */
   bioTundra?: ColorInput;
-  /** Cold + mid-moisture biome colour (sRGB albedo). Default: [0.53, 0.51, 0.35]. */
+  /** Cold + mid-moisture biome colour (sRGB albedo). Default: [0.48, 0.46, 0.3]. */
   bioSteppe?: ColorInput;
   /** Cold + wet biome colour (sRGB albedo). Default: [0.15, 0.22, 0.14]. */
   bioTaiga?: ColorInput;
-  /** Temperate + dry biome colour (sRGB albedo). Default: [0.56, 0.5, 0.34]. */
+  /** Temperate + dry biome colour (sRGB albedo). Default: [0.5, 0.44, 0.3]. */
   bioShrub?: ColorInput;
   /** Hot + dry biome colour (sRGB albedo). Default: [0.82, 0.68, 0.48]. */
   bioDesert?: ColorInput;
-  /** Hot + mid-moisture biome colour (sRGB albedo). Default: [0.56, 0.5, 0.28]. */
+  /** Hot + mid-moisture biome colour (sRGB albedo). Default: [0.55, 0.48, 0.28]. */
   bioSavanna?: ColorInput;
   /** Hot + wet biome colour (sRGB albedo). Default: [0.09, 0.19, 0.07]. */
   bioJungle?: ColorInput;
+  /** Regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off) — Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows Range 0..1. Default: 1. */
+  biomeVariety?: number;
+  /** Temperate rainforest (cool, very wet) Default: [0.08, 0.17, 0.1]. */
+  bioRainforest?: ColorInput;
+  /** Red rock / gravel desert (hot, dry uplands) Default: [0.66, 0.42, 0.27]. */
+  bioRockDesert?: ColorInput;
+  /** Salt pans (driest interior lowlands) Default: [0.86, 0.84, 0.8]. */
+  bioSaltFlat?: ColorInput;
+  /** Marshes (wet, flat lowlands by the sea) Default: [0.22, 0.28, 0.16]. */
+  bioWetland?: ColorInput;
+  /** Alpine meadows (above the tree line) Default: [0.46, 0.5, 0.3]. */
+  bioAlpine?: ColorInput;
   /** Deep-water body colour (scattering) Default: [0.02, 0.075, 0.17]. */
   colDeep?: ColorInput;
   /** Tint after one clarity depth of water Default: [0.3, 0.74, 0.74]. */
   colShallow?: ColorInput;
   /** Beach / low coast colour (sRGB albedo). Default: [0.78, 0.71, 0.56]. */
   colSand?: ColorInput;
-  /** Temperate grassland colour (sRGB albedo). Default: [0.33, 0.4, 0.19]. */
+  /** Temperate grassland colour (sRGB albedo). Default: [0.3, 0.38, 0.17]. */
   colGrass?: ColorInput;
   /** Temperate forest colour (sRGB albedo). Default: [0.15, 0.24, 0.11]. */
   colForest?: ColorInput;
@@ -191,6 +205,28 @@ export interface PlanetParams {
   colSnow?: ColorInput;
   /** Surf foam / sea ice crust colour (sRGB albedo). Default: [0.92, 0.95, 0.96]. */
   colFoam?: ColorInput;
+  /** Trees Default: true. */
+  treesEnabled?: boolean;
+  /** Forest cover where the climate allows trees (0 = none, 1 = closed canopy) Range 0..1. Default: 0.9. */
+  treeDensity?: number;
+  /** Mean tree height, metres (see unitScale) Range 4..60. Default: 22. */
+  treeHeight?: number;
+  /** How far trees are drawn, metres Range 500..12000. Default: 4000. */
+  treeDistance?: number;
+  /** Sway in the wind — Sway of the crowns and leaves Range 0..3. Default: 1. */
+  treeWind?: number;
+  /** Broadleaf foliage Default: [0.33, 0.47, 0.17]. */
+  colTreeLeaf?: ColorInput;
+  /** Tropical hardwood foliage Default: [0.25, 0.45, 0.13]. */
+  colTreeTropical?: ColorInput;
+  /** Conifer needles Default: [0.19, 0.32, 0.16]. */
+  colTreeConifer?: ColorInput;
+  /** Palm fronds Default: [0.44, 0.54, 0.21]. */
+  colTreePalm?: ColorInput;
+  /** Bark Default: [0.42, 0.35, 0.28]. */
+  colTreeBark?: ColorInput;
+  /** Metres per world unit: sizes the trees and the surface walk Range 10..1000. Default: 100. */
+  unitScale?: number;
   /** Render the ocean. Default: true. */
   waterEnabled?: boolean;
   /** Export-only (glTF ocean shell) Default: 0.78. */
@@ -205,7 +241,7 @@ export interface PlanetParams {
   waveSpeed?: number;
   /** Sun glint strength Range 0..2. Default: 1. */
   waterSpec?: number;
-  /** Shore foam band (depth-based) — Surf band along the coasts (depth based) Range 0..1. Default: 0.25. */
+  /** Width of the swash line, surf zone and wet sand along the coasts Range 0..1. Default: 0.25. */
   foamWidth?: number;
   /** Overall foam strength (shore + whitecaps). Range 0..2. Default: 1. */
   foamAmount?: number;
@@ -293,7 +329,7 @@ export interface PlanetParams {
   upscaler?: 'bilinear' | 'spatial';
   /** Grid quads per chunk side (rebuild) Range 8..64. Default: 32. */
   chunkRes?: number;
-  /** Quadtree depth (rebuild) — Quadtree subdivision limit (rebuild) Range 2..7. Default: 5. */
+  /** Quadtree depth (rebuild): detail of the ground up close — Quadtree subdivision limit (rebuild) Range 2..11. Default: 7. */
   maxDepth?: number;
   /** LOD split distance, in node sizes — Higher = subdivide sooner (more detail, more chunks) Range 1.2..4. Default: 2.4. */
   splitFactor?: number;
@@ -369,6 +405,7 @@ export interface ResolvedPlanetParams {
   craters: number;
   craterScale: number;
   continents: number;
+  erosion: number;
   sunAzimuth: number;
   sunElevation: number;
   sunIntensity: number;
@@ -390,6 +427,12 @@ export interface ResolvedPlanetParams {
   bioDesert: [number, number, number];
   bioSavanna: [number, number, number];
   bioJungle: [number, number, number];
+  biomeVariety: number;
+  bioRainforest: [number, number, number];
+  bioRockDesert: [number, number, number];
+  bioSaltFlat: [number, number, number];
+  bioWetland: [number, number, number];
+  bioAlpine: [number, number, number];
   colDeep: [number, number, number];
   colShallow: [number, number, number];
   colSand: [number, number, number];
@@ -398,6 +441,17 @@ export interface ResolvedPlanetParams {
   colRock: [number, number, number];
   colSnow: [number, number, number];
   colFoam: [number, number, number];
+  treesEnabled: boolean;
+  treeDensity: number;
+  treeHeight: number;
+  treeDistance: number;
+  treeWind: number;
+  colTreeLeaf: [number, number, number];
+  colTreeTropical: [number, number, number];
+  colTreeConifer: [number, number, number];
+  colTreePalm: [number, number, number];
+  colTreeBark: [number, number, number];
+  unitScale: number;
   waterEnabled: boolean;
   waterOpacity: number;
   waterClarity: number;

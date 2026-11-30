@@ -14,6 +14,7 @@ import {
 } from './star.js';
 import { createGasSurfaceMaterial, createRingMaterial, createRingGeometry, GasJetTable } from './gas.js';
 import { PlanetWorld } from './PlanetWorld.js';
+import { PlanetForest } from './forest/PlanetForest.js';
 import { PlanetHeightSampler } from './PlanetHeightSampler.js';
 import { PlanetWeather, normalizeWeatherSystems } from './weather.js';
 import { applyCloudV2Uniforms } from './cloudsV2.js';
@@ -37,8 +38,10 @@ const ATMO_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'atmoEnabled', '
   'gasAtmoColor', 'gasAtmoStrength', 'gasAtmoHaze']);
 // gas giants keep a thin haze layer above the cloud tops (fraction of radius)
 const GAS_ATMO_HEIGHT = 0.025;
-const WATER_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'colShallow', 'waterClarity']);
+const WATER_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'colShallow', 'waterClarity', 'waterEnabled', 'waterEmissive']);
 const WEATHER_KEYS = new Set(['seed', 'cloudScale']);
+const TREE_KEYS = new Set(['treesEnabled', 'treeDensity', 'treeHeight', 'treeDistance', 'treeWind', 'unitScale',
+  'colTreeLeaf', 'colTreeTropical', 'colTreeConifer', 'colTreePalm', 'colTreeBark']);
 // params transition() sets at once instead of gliding (rebuilds, re-bakes,
 // counts, non-numeric)
 const NO_TRANSITION = new Set([...REBUILD_KEYS, ...WEATHER_KEYS, 'stormCount', 'hurricaneCount',
@@ -264,6 +267,10 @@ export class Planet extends THREE.Object3D {
       analyticTerrainDepth: this.params.analyticTerrainDepth,
     });
     if (this.params.wireframe) this.world.setWireframe(true);
+    const sampleDir = new THREE.Vector3();
+    this.world.sampleRadius = (d) => this.getSurfaceRadius(sampleDir.set(d[0], d[1], d[2]));
+    this.forest = new PlanetForest(this._scene, this.uniforms, (dir) => this.getSurfaceRadius(dir));
+    this.forest.configure(this.params);
     this._terrainRevision = 0;
     this._terrainProgram = null;
     this._terrain = { mode: 'procedural', graph: null };
@@ -391,7 +398,10 @@ export class Planet extends THREE.Object3D {
     const top = ground + R * (gas ? GAS_ATMO_HEIGHT : p.atmoHeight);
     const H = top - ground;
     const HR = H * 0.11;
-    const HM = HR / 5;   // exactly 1/5: the composite's view ray uses dMie = dRayleigh^5
+    // exactly 1/2: the composite's view ray uses dMie = dRayleigh^2. (A thinner
+    // haze layer packed the same aerosol into the lowest few hundred metres:
+    // a milky fog over the ground a couple of km out.)
+    const HM = HR / 2;
     const s = gas ? p.gasAtmoStrength : p.atmoEnabled ? p.atmoStrength : 0;
     const haze = gas ? p.gasAtmoHaze : p.atmoHaze;
 
@@ -424,6 +434,7 @@ export class Planet extends THREE.Object3D {
     const p = this.params;
     const u = this.uniforms;
     u.uSeaRadius.value = p.radius + p.seaLevel * p.heightScale;
+    u.uCausticOn.value = p.waterEnabled && p.waterEmissive < 0.5 ? 1 : 0;
     const depth = Math.max(p.waterClarity * p.heightScale, 1e-3);
     u.uWaterAbsorb.value.set(...p.colShallow.map((c) => {
       const t = Math.min(Math.max(srgbToLinear(c), 0.004), 0.999);
@@ -578,6 +589,7 @@ export class Planet extends THREE.Object3D {
     if (ATMO_KEYS.has(key)) this._syncAtmosphere();
     if (WATER_KEYS.has(key)) this._syncWater();
     if (WEATHER_KEYS.has(key)) this._weatherDirty = true;
+    if (TREE_KEYS.has(key)) this.forest.configure(this.params);
 
     switch (key) {
       case 'seed': {
@@ -963,8 +975,18 @@ export class Planet extends THREE.Object3D {
       clouds: !!p.cloudsEnabled,
       cloudSteps: p.cloudQuality,
       cloudModel: p.cloudModel === 'v2' ? 'v2' : 'classic',
+      terrainKey: this._terrainKey(),
       weatherTime: ct * 0.0035,
     };
+  }
+
+  // what the terrain's height01() depends on (re-bakes the shore map)
+  _terrainKey() {
+    const p = this.params;
+    let key = `${p.seed}|${p.noiseScale}|${p.octaves}|${p.persistence}|${p.lacunarity}|${p.warp}|${p.ridge}`
+      + `|${p.mountainScale}|${p.craters}|${p.craterScale}|${p.continents}`;
+    if (this._terrainProgram) key += `|${this._terrainProgram.signature}`;
+    return key;
   }
 
   /** @internal per-frame GPU bakes (the gas giant's jet table), once its programs are ready. */
@@ -1025,6 +1047,7 @@ export class Planet extends THREE.Object3D {
     this._disposed = true;
     this.cancelTerrainCompilation();
     this.world.dispose();
+    this.forest.dispose();
     this.paintLayers.dispose();
     this.ringMesh.geometry.dispose();
     this.gasMesh.geometry.dispose();

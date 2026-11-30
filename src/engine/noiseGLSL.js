@@ -30,12 +30,25 @@ uniform float uMountainScale;  // frequency of the ridged layer
 uniform float uCraters;        // 0..1 crater dent strength
 uniform float uCraterScale;    // crater cell frequency
 uniform float uContinents;     // continent shelf shaping (0 = raw fbm)
+uniform float uErosion;        // 0..1 drainage gullies on slopes (terrain shading)
 uniform float uTime;
 // always 0: added to loop bounds so the shader compiler cannot unroll them.
 // Unrolled noise loops made these programs several times bigger and took
 // seconds to compile (ANGLE / D3D11) for no measurable speed-up.
 uniform int uLoopBias;
 #define DYN(n) ((n) + uLoopBias)
+#ifdef OCT_LOD
+// Terrain vertex shader only: the vertex spacing expected at this vertex
+// (world units). Mountain ridge octaves finer than ~2-4 spacings cannot be
+// represented by the mesh: they fade to their mean instead of being
+// evaluated (the fragment still evaluates all of them for the shading). Only
+// the ridges (on land): fading continent octaves would move coastlines
+// against the ocean sphere. A function of the vertex position alone, so
+// neighbouring chunks and the geomorph agree.
+float gOctSpacing = 0.0;
+// 1 = evaluate the octave, 0 = its mean; q = noise units per world unit
+float octFade(float q) { return 1.0 - smoothstep(0.25, 0.5, gOctSpacing * q); }
+#endif
 `;
 
 export const NOISE_FUNCTIONS_GLSL = /* glsl */ `
@@ -201,8 +214,28 @@ vec2 smoothstepD(float a, float b, float t) {
 
 // -- planet height field -------------------------------------------------------
 const float CONT_GAIN = 1.0;     // maps the fbm spread onto the shelf curve
-const float RIDGE_BIAS = 0.62;   // ridged multifractal floor (valleys -> 0)
-const float RIDGE_GAIN = 3.3;
+const float RIDGE_BIAS = 0.70;   // ridged multifractal floor (valleys -> 0)
+const float RIDGE_GAIN = 4.4;   // (3.3 with all octaves ridged: same peak heights)
+// The ranges' ridges see only part of the continent warp: the full warp
+// stretches the domain up to ~3x locally, which squeezes fine ridges into
+// parallel streaks. Belts and land masks keep the full warp (the ranges
+// still follow the coastlines' shapes).
+const float RIDGE_WARP = 0.35;
+const float RIDGE_AVG = 0.52;    // mean of one ridged octave (1 - |n|)^2 (faded octaves)
+// Only the broad octaves are ridged (the ranges' main crests and spurs).
+// Ridged fine octaves carve a crescent crease into every slope (a dune /
+// dented-metal look up close); the finer ones are plain gradient noise
+// around the ridged octaves' mean (a higher one lifts whole plateaus over
+// RIDGE_BIAS: steep rims with an altitude-biome line along them), still
+// weighted onto the ridges by the previous octaves. RIDGE_GAIN restores the
+// peak heights the ridged fine octaves used to add.
+const int RIDGED_OCT = 3;
+// The broad crests are rounded a little (smooth |n|): a perfectly sharp
+// crease runs across low hills as a fold line; real peaks get their
+// sharpness from the finer octaves on top.
+const float RIDGE_ROUND = 0.06;
+const float FBM_MEAN = 0.52;
+const float FBM_SPREAD = 0.9;
 
 // fbm of gradient noise with gradient; cLow = continental low-pass (2 octaves)
 vec4 continentFbm(vec3 p, out float cLow) {
@@ -302,20 +335,36 @@ vec4 ridgedMF(vec3 p) {
   float lac = 1.0;
   vec3 q = p;
   for (int i = 0; i < DYN(OCTAVES); i++) {
+#ifdef OCT_LOD
+    float f = octFade(uNoiseScale * uMountainScale * lac / uRadius);
+    vec4 n = vec4(0.0);
+    if (f > 0.0) n = gnoised(q);
+    n.yzw *= f;
+#else
     vec4 n = gnoised(q);
+#endif
     vec3 gn = lac * n.yzw;
-    float sgn = n.x >= 0.0 ? 1.0 : -1.0;
-    float r = 1.0 - abs(n.x);
-    float s = r * r;
-    vec3 ds = -2.0 * r * sgn * gn;
+    // both forms from the same sample, selected without a branch (a branch
+    // in these loops costs more than the arithmetic it would skip)
+    float an = sqrt(n.x * n.x + RIDGE_ROUND * RIDGE_ROUND);
+    float r = 1.0 - (an - RIDGE_ROUND);
+    float kr = float(i < RIDGED_OCT);
+    float s = mix(FBM_MEAN + n.x * FBM_SPREAD, r * r, kr);
+    vec3 ds = gn * mix(FBM_SPREAD, -2.0 * r * (n.x / an), kr);
+#ifdef OCT_LOD
+    s = mix(i < RIDGED_OCT ? RIDGE_AVG : FBM_MEAN, s, f);
+#endif
     float sw = s * w;
     vec3 dsw = ds * w + s * dw;
     sum += amp * sw;
     grad = OCT_ROT * grad + amp * dsw;
     norm += amp;
-    float wr = sw * 2.0;
-    w = clamp(wr, 0.0, 1.0);
-    dw = (wr > 0.0 && wr < 1.0) ? OCT_ROT * (dsw * 2.0) : vec3(0.0);
+    // weight of the next octave: min(2 sw, 1) with a smooth shoulder (a
+    // hard clamp kinks the surface along every contour where it saturates,
+    // which shades as long crease lines)
+    float wr = clamp(sw * 2.0, 0.0, 1.0);
+    w = wr * (2.0 - wr);
+    dw = (wr > 0.0 && wr < 1.0) ? OCT_ROT * (dsw * (4.0 - 4.0 * wr)) : vec3(0.0);
     amp *= uPersistence;
     lac *= uLacunarity;
     q = OCT_ROT * q * uLacunarity;
@@ -405,6 +454,7 @@ float heightFromContinents(vec3 dir, vec3 pw, mat3 JwT, vec4 C, float cLowRaw,
   float amt = uRidge * 0.8;
   float mountains = 0.0;
   vec3 dMountains = vec3(0.0);
+  vec3 dRidge = vec3(0.0);
   mtn = 0.0;
   if (land.x > 0.0 && amt > 0.0) {
     vec3 dLand = land.y * dc;
@@ -416,14 +466,18 @@ float heightFromContinents(vec3 dir, vec3 pw, mat3 JwT, vec4 C, float cLowRaw,
     float beltW = mix(0.12, 1.0, bm.x);
     vec3 dBeltW = 0.88 * bm.y * dBelt;
 
-    vec4 R = ridgedMF(pw * uMountainScale + 7.7);
+    // pr = p + RIDGE_WARP * (pw - p), p = the unwarped point
+    vec3 pr = mix(dir * uNoiseScale + uSeedOffset, pw, RIDGE_WARP);
+    vec4 R = ridgedMF(pr * uMountainScale + 7.7);
     // squared ramp: gentle foothills, sharp high peaks
     float mt = max(R.x - RIDGE_BIAS, 0.0) * RIDGE_GAIN;
     float m = mt * mt;
     vec3 dm = R.x > RIDGE_BIAS ? 2.0 * mt * R.yzw * uMountainScale * RIDGE_GAIN : vec3(0.0);
 
     mountains = m * land.x * beltW * amt;
-    dMountains = (dm * land.x * beltW + m * dLand * beltW + m * land.x * dBeltW) * amt;
+    // w.r.t. pr: through (dpr/dp)^T = I + RIDGE_WARP * (JwT - I) below
+    dRidge = dm * land.x * beltW * amt;
+    dMountains = (m * dLand * beltW + m * land.x * dBeltW) * amt;
     mtn = clamp(mt * land.x * beltW, 0.0, 1.0);
   }
 
@@ -431,7 +485,7 @@ float heightFromContinents(vec3 dir, vec3 pw, mat3 JwT, vec4 C, float cLowRaw,
   vec3 gp = dc + dMountains;
 
   // back through the warp and the p = dir * scale mapping
-  grad = (JwT * gp) * uNoiseScale;
+  grad = (JwT * gp + (mat3(1.0) + RIDGE_WARP * (JwT - mat3(1.0))) * dRidge) * uNoiseScale;
 
   // craters (moon-like styles): two sizes of inverted worley bowls with rims
   if (uCraters > 0.001) {

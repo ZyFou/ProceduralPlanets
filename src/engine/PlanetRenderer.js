@@ -289,6 +289,7 @@ export class PlanetRenderer {
           if (all || !v2) add(passes.cloudMat, true);
           if (v2) add(passes.cloudV2Mat, true);
         }
+        if (all || frame.water) add(passes.shoreMat, true);
       }
     }
     const bloom = all || frame.bloom > 0.001;
@@ -340,7 +341,9 @@ export class PlanetRenderer {
     const camDist = fitPlanetCamera(planet, camera, px);
     const camLocal = _v.setFromMatrixPosition(px.matrixWorld);
 
+    planet.world.boundsKey = `${frame.terrainKey}|${planet.paintLayers.texture?.version ?? 0}|${planet.params.heightScale}|${planet.params.radius}`;
     if (planet.world.group.visible) planet.world.update(camLocal, px);
+    this._updateForest(planet, camLocal, px, frame);
     planet.weather._setCamera(planet.uniforms, camLocal);
 
     // ---- embed uniforms
@@ -386,6 +389,18 @@ export class PlanetRenderer {
       rect,
       setHostScissor: (rc) => this._setHostScissor(target, rc),
     }, target);
+  }
+
+  // Trees: placed and culled for this camera; their programs compile in the
+  // background (no trees until they are ready, never a stall)
+  _updateForest(planet, camLocal, camera, frame) {
+    const forest = planet.forest;
+    if (!forest) return;
+    if (frame.mode !== 'planet' || !forest.config.enabled) { forest.group.visible = false; return; }
+    forest.setTerrain(planet.world.templateMaterials[0], planet._terrainProgram);
+    const ready = this.warmer.ensure(forest.materials.map((material) => ({ material, offscreen: true }))).ready;
+    const key = `${frame.terrainKey}|${planet.paintLayers.texture?.version ?? 0}`;
+    forest.update(this.renderer, camLocal, camera, key, ready);
   }
 
   // ---------------------------------------------------------------- impostors
@@ -513,6 +528,8 @@ export class PlanetRenderer {
     cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
 
     if (planet.world.group.visible) planet.world.update(local, cam);
+    // a distant capture holds no trees (they are drawn within a few km)
+    if (planet.forest) planet.forest.group.visible = false;
     planet.uniforms.uRainCam.value = 0;
 
     const e = pipe.embed;

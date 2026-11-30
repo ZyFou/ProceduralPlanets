@@ -5,6 +5,8 @@ import { createTerrainMaterial } from './materials.js';
 // must not retain every node it has ever visited. Batch FIFO eviction avoids
 // repeatedly scanning Map tombstones on each insertion.
 export const CAP_CACHE_LIMIT = 16_384;
+const BOUNDS_LEVEL = 5;           // finer nodes get measured height bounds
+const BOUNDS_PER_UPDATE = 48;     // new nodes measured per update (CPU samples x 9)
 
 // ============================================================================
 // Cube-sphere quadtree LOD world, geomorphed and instanced.
@@ -18,7 +20,8 @@ export const CAP_CACHE_LIMIT = 16_384;
 //
 // LOD transitions are continuous (CDLOD-style geomorphing). A node splits
 // when the camera comes within range[level] of the nearest point of its cap
-// on the sphere. Each vertex computes its own distance and, over the last
+// in the relief band [R, R + max height] (not just the sea-level sphere: a
+// camera low over a high range still reaches the finest levels under it). Each vertex computes its own distance and, over the last
 // part of its chunk's range, slides its odd grid vertices onto the parent's
 // grid: by the time a chunk merges into its parent it IS its parent's
 // surface, and a new chunk appears as an exact copy of the one it replaces.
@@ -73,11 +76,18 @@ function buildGrid(res) {
   }
   const idx = (x, y) => y * size + x;
   // (a, b, d) (a, d, c): the geomorph collapses a quad onto the parent quad
-  // with the same diagonal
-  for (let y = 0; y < res; y++) {
-    for (let x = 0; x < res; x++) {
-      const a = idx(x, y), b = idx(x + 1, y), c = idx(x, y + 1), d = idx(x + 1, y + 1);
-      indices.push(a, b, d, a, d, c);
+  // with the same diagonal. Emitted in vertical strips STRIP quads wide
+  // (not whole rows): the GPU shades vertices per batch of primitives, and
+  // a batch spanning a few short rows reuses most of its vertices, where a
+  // batch along one long row shades each vertex again for the next row.
+  // This vertex shader evaluates the height field: re-shading is costly.
+  const STRIP = 8;
+  for (let x0 = 0; x0 < res; x0 += STRIP) {
+    for (let y = 0; y < res; y++) {
+      for (let x = x0; x < Math.min(x0 + STRIP, res); x++) {
+        const a = idx(x, y), b = idx(x + 1, y), c = idx(x, y + 1), d = idx(x + 1, y + 1);
+        indices.push(a, b, d, a, d, c);
+      }
     }
   }
 
@@ -225,6 +235,15 @@ export class PlanetWorld {
     this._lastUpdateKey = null;
     this._planes = null;
     this._sphere = new THREE.Sphere();
+    // Optional CPU height sampler (dir [x, y, z] -> surface radius) and the
+    // key of the terrain it samples: fine nodes get measured height bounds,
+    // so frustum culling near the ground rejects what lies behind the camera
+    // (the relief band alone is a sphere far wider than a small chunk).
+    this.sampleRadius = null;
+    this.boundsKey = '';
+    this._bounds = new Map();
+    this._boundsKey = null;
+    this._boundsBudget = 0;
   }
 
   get radius() { return this.shared.uRadius.value; }
@@ -356,19 +375,35 @@ export class PlanetWorld {
     const updateKey = `${this._bandsKey}|${H}|${paintExtent}|${this.opts.chunkRes}|${lowLevel}|${!!camera}`;
     // Lighting and geomorph uniforms still update every frame; the selected
     // chunks and GPU attributes only need work when the view/LOD changes.
-    if (updateKey === this._lastUpdateKey && this._camPos.equals(cameraPos)
+    if (updateKey === this._lastUpdateKey && this._camPos.equals(cameraPos) && !this._boundsPending
+      && this.boundsKey === this._boundsKey
       && (!camera || this._lastProjView.equals(this._projView))) return;
     this._planes = camera ? this._frustum.setFromProjectionMatrix(this._projView).planes : null;
     const cam = this._camPos.copy(cameraPos);
     const camDist = cam.length();
     this._camDist = camDist;
     this._camN = camDist > 0 ? [cam.x / camDist, cam.y / camDist, cam.z / camDist] : [0, 1, 0];
+    // the relief band the split distances (and the shader's geomorph) measure to
+    this._lodBand = this.heightScale + paintExtent;
+    if (this.shared.uLodBand) this.shared.uLodBand.value = this._lodBand;
+    if (this.shared.uLodSpacing) {
+      // vertex spacing expected at a distance (the vertex shader fades the
+      // octaves the mesh cannot represent): leaves at distance d are at most
+      // ~2 d / rangeScale across; floor = the finest level's spacing
+      const rs = rangeScaleFor(this.opts.splitFactor);
+      // (x: per unit of distance, y: finest level, z: coarsest level drawn)
+      const { diam } = this._bands;
+      this.shared.uLodSpacing.value.set(1.5 / (rs * this.opts.chunkRes), diam[this.opts.maxDepth] * 0.75 / this.opts.chunkRes,
+        diam[Math.min(MIN_LEVEL, this.opts.maxDepth)] * 0.75 / this.opts.chunkRes);
+    }
     // horizon: a cap is hidden once its nearest direction is farther than
     // acos(R / camDist) (the tangent) + acos(R / (R + H)) (peaks rising above
     // it) from the camera direction
     const innerR = Math.max(R * 0.01, R - paintExtent);
     this._thetaMax = camDist > innerR ? Math.acos(innerR / camDist) + Math.acos(innerR / (R + H)) : Math.PI;
 
+    if (this.boundsKey !== this._boundsKey) { this._bounds.clear(); this._boundsKey = this.boundsKey; }
+    this._boundsBudget = BOUNDS_PER_UPDATE;
     const leaves = this._leaves;
     leaves.length = 0;
     for (let f = 0; f < 6; f++) this._visit(f, 0, 0, 0);
@@ -418,15 +453,50 @@ export class PlanetWorld {
       }
     }
     this.chunkCount = leaves.length;
+    // nodes still unmeasured: refine the culling on the next frames too
+    this._boundsPending = this._boundsBudget <= 0;
     this._lastUpdateKey = updateKey;
     this._lastProjView.copy(this._projView);
   }
 
-  _inFrustum(c, alpha, skirt) {
+  // measured [min, max] ground radius of a node (with slack for what lies
+  // between the samples), or null (not measured yet: the relief band)
+  _nodeBounds(f, level, gx, gy) {
+    if (!this.sampleRadius || level < BOUNDS_LEVEL) return null;
+    const key = ((f * 16 + level) * 65536 + gy) * 65536 + gx;
+    let b = this._bounds.get(key);
+    if (b) return b;
+    if (this._boundsBudget <= 0) return null;
+    this._boundsBudget--;
+    if (this._bounds.size >= CAP_CACHE_LIMIT) {
+      const oldest = this._bounds.keys();
+      for (let i = 0; i < CAP_CACHE_LIMIT / 2; i++) this._bounds.delete(oldest.next().value);
+    }
+    const s = 1 / (1 << level);
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j <= 2; j++) {
+      for (let i = 0; i <= 2; i++) {
+        const r = this.sampleRadius(faceDir(f, (gx + i * 0.5) * s, (gy + j * 0.5) * s, _d));
+        lo = Math.min(lo, r); hi = Math.max(hi, r);
+      }
+    }
+    // peaks and pits between the samples: a share of the measured spread
+    // plus a slope allowance over the sample spacing
+    const slack = (hi - lo) * 0.6 + s * this.radius * 0.25 + this.heightScale * 0.005;
+    b = [lo - slack, hi + slack];
+    this._bounds.set(key, b);
+    return b;
+  }
+
+  _inFrustum(c, alpha, skirt, bounds = null) {
     if (!this._planes) return true;
     const R = this.radius;
     const paintExtent = this.shared.uPaintExtent?.value ?? 0;
-    const r0 = R - skirt - paintExtent, r1 = R + this.heightScale + paintExtent;
+    let r0 = R - skirt - paintExtent, r1 = R + this.heightScale + paintExtent;
+    if (bounds) {
+      r0 = Math.max(r0, bounds[0] - skirt);
+      r1 = Math.min(r1, bounds[1]);
+    }
     const rm = 0.5 * (r0 + r1), ca = Math.cos(alpha);
     const d0 = r0 * r0 + rm * rm - 2 * r0 * rm * ca;
     const d1 = r1 * r1 + rm * rm - 2 * r1 * rm * ca;
@@ -438,16 +508,17 @@ export class PlanetWorld {
     return true;
   }
 
-  // distance from the camera to the nearest point of a cap on the sphere of
-  // radius R: a lower bound for every vertex of the node
+  // distance from the camera to the nearest point of a cap swept through the
+  // relief band [R, R + band]: a lower bound for every vertex of the node
+  // (the vertex shader's lodDistance() measures each vertex the same way)
   _capDistance(c, alpha) {
     const R = this.radius;
     const camDist = this._camDist;
     const n = this._camN;
     const cosT = Math.min(1, Math.max(-1, c[0] * n[0] + c[1] * n[1] + c[2] * n[2]));
-    const theta = Math.acos(cosT);
-    if (theta <= alpha) return Math.abs(camDist - R);
-    return Math.sqrt(Math.max(0, camDist * camDist + R * R - 2 * camDist * R * Math.cos(theta - alpha)));
+    const ct = Math.cos(Math.max(0, Math.acos(cosT) - alpha));
+    const r = Math.min(Math.max(camDist * ct, R), R + (this._lodBand ?? 0));
+    return Math.sqrt(Math.max(0, camDist * camDist + r * r - 2 * camDist * r * ct));
   }
 
   _visit(f, level, gx, gy) {
@@ -457,9 +528,13 @@ export class PlanetWorld {
     if (theta - alpha > this._thetaMax + 1e-3) return;   // behind the horizon
 
     const size = 1 / (1 << level);
-    const skirt = Math.max(this.heightScale * 0.6, size * this.radius * 0.05);
+    // skirts as deep as a crack between this level and its parent can be:
+    // that error shrinks with the node (a 0.6 x relief wall under every fine
+    // chunk was overdraw, and kept frustum culling from rejecting anything
+    // near the ground)
+    const skirt = Math.max(this.heightScale * 0.6 * Math.min(1, size * 16), size * this.radius * 0.05);
     // Reject entire branches before generating their finer descendants.
-    if (!this._inFrustum(c, alpha, skirt)) return;
+    if (!this._inFrustum(c, alpha, skirt, this._nodeBounds(f, level, gx, gy))) return;
 
     const d = this._capDistance(c, alpha);
     if (level < this.opts.maxDepth && (level < MIN_LEVEL || d < this._bands.range[level])) {

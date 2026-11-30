@@ -28,6 +28,7 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | `radius` | number | `2000` | 600 – 6000 | Planet radius in local units (world units at scale 1). |
 | `heightScale` | number | `80` | 20 – 400 | Terrain relief: height of the highest peaks above the base radius, in local units. |
 | `seaLevel` | number | `0.42` | 0 – 0.9 | Sea level, as a fraction of heightScale above the base radius. |
+| `unitScale` | number | `100` | 10 – 1000 | Metres per world unit: sizes the trees and the surface walk |
 
 ### Noise
 
@@ -48,6 +49,7 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | `mountainScale` | number | `2.4` | 1 – 6 | Frequency of the mountain ridges. |
 | `craters` | number | `0` | 0 – 1 | Impact crater amount (0 = none). |
 | `craterScale` | number | `6` | 2 – 16 | Crater frequency (higher = smaller craters). |
+| `erosion` | number | `0.5` | 0 – 1 | Drainage network cut into slopes (branching gullies), seen up close (0 = off) — Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail |
 
 ### Lighting
 
@@ -90,21 +92,22 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | `biomeAmount` | number | `1` | 0 – 1 | 0 = plain altitude ramp, 1 = full biome map |
 | `tempBias` | number | `0` | -1 – 1 | -1 frozen .. +1 scorching — Shifts the whole planet colder or hotter |
 | `moistureScale` | number | `2` | 0.5 – 5 | Frequency of the moisture field |
+| `biomeVariety` | number | `1` | 0 – 1 | Regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off) — Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows |
 
 ### Cold biomes
 
 | Key | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `bioTundra` | color | `[0.5, 0.48, 0.41]` | sRGB 0 – 1 | Cold + dry biome colour (sRGB albedo). |
-| `bioSteppe` | color | `[0.53, 0.51, 0.35]` | sRGB 0 – 1 | Cold + mid-moisture biome colour (sRGB albedo). |
+| `bioTundra` | color | `[0.42, 0.4, 0.32]` | sRGB 0 – 1 | Cold + dry biome colour (sRGB albedo). |
+| `bioSteppe` | color | `[0.48, 0.46, 0.3]` | sRGB 0 – 1 | Cold + mid-moisture biome colour (sRGB albedo). |
 | `bioTaiga` | color | `[0.15, 0.22, 0.14]` | sRGB 0 – 1 | Cold + wet biome colour (sRGB albedo). |
 
 ### Temperate biomes
 
 | Key | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `bioShrub` | color | `[0.56, 0.5, 0.34]` | sRGB 0 – 1 | Temperate + dry biome colour (sRGB albedo). |
-| `colGrass` | color | `[0.33, 0.4, 0.19]` | sRGB 0 – 1 | Temperate grassland colour (sRGB albedo). |
+| `bioShrub` | color | `[0.5, 0.44, 0.3]` | sRGB 0 – 1 | Temperate + dry biome colour (sRGB albedo). |
+| `colGrass` | color | `[0.3, 0.38, 0.17]` | sRGB 0 – 1 | Temperate grassland colour (sRGB albedo). |
 | `colForest` | color | `[0.15, 0.24, 0.11]` | sRGB 0 – 1 | Temperate forest colour (sRGB albedo). |
 
 ### Hot biomes
@@ -112,8 +115,18 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | Key | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `bioDesert` | color | `[0.82, 0.68, 0.48]` | sRGB 0 – 1 | Hot + dry biome colour (sRGB albedo). |
-| `bioSavanna` | color | `[0.56, 0.5, 0.28]` | sRGB 0 – 1 | Hot + mid-moisture biome colour (sRGB albedo). |
+| `bioSavanna` | color | `[0.55, 0.48, 0.28]` | sRGB 0 – 1 | Hot + mid-moisture biome colour (sRGB albedo). |
 | `bioJungle` | color | `[0.09, 0.19, 0.07]` | sRGB 0 – 1 | Hot + wet biome colour (sRGB albedo). |
+
+### Regional biomes
+
+| Key | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `bioRainforest` | color | `[0.08, 0.17, 0.1]` | sRGB 0 – 1 | Temperate rainforest (cool, very wet) |
+| `bioRockDesert` | color | `[0.66, 0.42, 0.27]` | sRGB 0 – 1 | Red rock / gravel desert (hot, dry uplands) |
+| `bioSaltFlat` | color | `[0.86, 0.84, 0.8]` | sRGB 0 – 1 | Salt pans (driest interior lowlands) |
+| `bioWetland` | color | `[0.22, 0.28, 0.16]` | sRGB 0 – 1 | Marshes (wet, flat lowlands by the sea) |
+| `bioAlpine` | color | `[0.46, 0.5, 0.3]` | sRGB 0 – 1 | Alpine meadows (above the tree line) |
 
 ### Ocean
 
@@ -131,9 +144,24 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | Key | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `colFoam` | color | `[0.92, 0.95, 0.96]` | sRGB 0 – 1 | Surf foam / sea ice crust colour (sRGB albedo). |
-| `foamWidth` | number | `0.25` | 0 – 1 | Shore foam band (depth-based) — Surf band along the coasts (depth based) |
+| `foamWidth` | number | `0.25` | 0 – 1 | Width of the swash line, surf zone and wet sand along the coasts |
 | `foamAmount` | number | `1` | 0 – 2 | Overall foam strength (shore + whitecaps). |
 | `whitecaps` | number | `0.3` | 0 – 1 | Breaking crests in windy open water |
+
+### Trees
+
+| Key | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `treesEnabled` | boolean | `true` |  | Trees |
+| `treeDensity` | number | `0.9` | 0 – 1 | Forest cover where the climate allows trees (0 = none, 1 = closed canopy) |
+| `treeHeight` | number | `22` | 4 – 60 | Mean tree height, metres (see unitScale) |
+| `treeDistance` | number | `4000` | 500 – 12000 | How far trees are drawn, metres |
+| `treeWind` | number | `1` | 0 – 3 | Sway in the wind — Sway of the crowns and leaves |
+| `colTreeLeaf` | color | `[0.33, 0.47, 0.17]` | sRGB 0 – 1 | Broadleaf foliage |
+| `colTreeTropical` | color | `[0.25, 0.45, 0.13]` | sRGB 0 – 1 | Tropical hardwood foliage |
+| `colTreeConifer` | color | `[0.19, 0.32, 0.16]` | sRGB 0 – 1 | Conifer needles |
+| `colTreePalm` | color | `[0.44, 0.54, 0.21]` | sRGB 0 – 1 | Palm fronds |
+| `colTreeBark` | color | `[0.42, 0.35, 0.28]` | sRGB 0 – 1 | Bark |
 
 ### Water
 
@@ -248,7 +276,7 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | Key | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `chunkRes` | number (structural) | `32` | 8 – 64 | Grid quads per chunk side (rebuild) |
-| `maxDepth` | number (structural) | `5` | 2 – 7 | Quadtree depth (rebuild) — Quadtree subdivision limit (rebuild) |
+| `maxDepth` | number (structural) | `7` | 2 – 11 | Quadtree depth (rebuild): detail of the ground up close — Quadtree subdivision limit (rebuild) |
 | `splitFactor` | number | `2.4` | 1.2 – 4 | LOD split distance, in node sizes — Higher = subdivide sooner (more detail, more chunks) |
 
 ### Performance / render

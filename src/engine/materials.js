@@ -7,6 +7,8 @@ import {
 import { seedToOffset } from './presets.js';
 import { createWeatherUniforms } from './weather.js';
 import { createCloudV2Uniforms } from './cloudsV2.js';
+import { createForestUniforms } from './forest/PlanetForest.js';
+import { TREE_UNIFORMS_GLSL, TREE_COVER_GLSL, TREE_SHADOW_GLSL } from './forest/forestGLSL.js';
 
 // ============================================================================
 // Shared uniforms + the terrain chunk material. Terrain chunk materials are
@@ -36,6 +38,10 @@ export function createSharedUniforms(p) {
     uCraters:       { value: p.craters },
     uCraterScale:   { value: p.craterScale },
     uContinents:    { value: p.continents },
+    uErosion:       { value: p.erosion ?? 0 },
+    // relief band above uRadius the LOD distances measure to (PlanetWorld)
+    uLodBand:       { value: p.heightScale },
+    uLodSpacing:    { value: new THREE.Vector3(0, 0, 0) },   // PlanetWorld.update
 
     uSunDir:        { value: new THREE.Vector3(0.5, 0.5, 0.5).normalize() },
     uSunIntensity:  { value: p.sunIntensity },
@@ -58,6 +64,12 @@ export function createSharedUniforms(p) {
     uBioDesert:     { value: v3(p.bioDesert) },
     uBioSavanna:    { value: v3(p.bioSavanna) },
     uBioJungle:     { value: v3(p.bioJungle) },
+    uBiomeVariety:  { value: p.biomeVariety ?? 0 },
+    uBioRainforest: { value: v3(p.bioRainforest ?? p.colForest) },
+    uBioRockDesert: { value: v3(p.bioRockDesert ?? p.bioDesert) },
+    uBioSaltFlat:   { value: v3(p.bioSaltFlat ?? p.bioDesert) },
+    uBioWetland:    { value: v3(p.bioWetland ?? p.colForest) },
+    uBioAlpine:     { value: v3(p.bioAlpine ?? p.colGrass) },
 
     uColDeep:    { value: v3(p.colDeep) },
     uColShallow: { value: v3(p.colShallow) },
@@ -79,6 +91,7 @@ export function createSharedUniforms(p) {
     uFoamAmount:    { value: p.foamAmount },
     uWhitecaps:     { value: p.whitecaps },
     uWaterEmissive: { value: p.waterEmissive },
+    uCausticOn:     { value: p.waterEnabled && p.waterEmissive < 0.5 ? 1 : 0 },
 
     // clouds — weather cubemap + noise volume are baked by PlanetPipeline
     uWeatherMap:    { value: null },
@@ -112,6 +125,9 @@ export function createSharedUniforms(p) {
 
     // weather systems, rain, lightning — packed per frame by PlanetWeather
     ...createWeatherUniforms(p),
+
+    // trees — set from the tree params by PlanetForest.configure
+    ...createForestUniforms(),
 
     // atmosphere — physical coefficients derived in Engine._syncAtmosphere
     uTransmittanceLUT: { value: null },
@@ -182,13 +198,16 @@ export const UNIFORM_MAP = {
   noiseScale: 'uNoiseScale', persistence: 'uPersistence', lacunarity: 'uLacunarity',
   warp: 'uWarp', ridge: 'uRidge', mountainScale: 'uMountainScale',
   craters: 'uCraters', craterScale: 'uCraterScale', continents: 'uContinents',
+  erosion: 'uErosion',
   sunIntensity: 'uSunIntensity', ambient: 'uAmbient', exposure: 'uExposure',
   toonBands: 'uToonBands', toonSoftness: 'uToonSoftness', bandSoftness: 'uBandSoftness',
   snowLine: 'uSnowLine', polarCaps: 'uPolarCaps',
   biomeAmount: 'uBiomeAmount', tempBias: 'uTempBias', moistureScale: 'uMoistScale',
   bioTundra: 'uBioTundra', bioSteppe: 'uBioSteppe', bioTaiga: 'uBioTaiga',
   bioShrub: 'uBioShrub', bioDesert: 'uBioDesert', bioSavanna: 'uBioSavanna',
-  bioJungle: 'uBioJungle',
+  bioJungle: 'uBioJungle', biomeVariety: 'uBiomeVariety',
+  bioRainforest: 'uBioRainforest', bioRockDesert: 'uBioRockDesert', bioSaltFlat: 'uBioSaltFlat',
+  bioWetland: 'uBioWetland', bioAlpine: 'uBioAlpine',
   colDeep: 'uColDeep', colShallow: 'uColShallow', colSand: 'uColSand',
   colGrass: 'uColGrass', colForest: 'uColForest', colRock: 'uColRock',
   colSnow: 'uColSnow', colFoam: 'uColFoam',
@@ -228,12 +247,15 @@ export const UNIFORM_MAP = {
 // ---------------------------------------------------------------------------
 
 const TERRAIN_VERTEX = /* glsl */ `
+#define OCT_LOD
 ${NOISE_UNIFORMS_GLSL}
 ${NOISE_FUNCTIONS_GLSL}
 ${CLIMATE_NOISE_GLSL}
 ${PLANET_PAINT_GLSL}
 
 uniform float uGridRes;   // quads per chunk side
+uniform float uLodBand;   // relief band above uRadius the LOD distances measure to
+uniform vec3  uLodSpacing; // expected vertex spacing: x per unit of distance, y min, z max
 
 attribute float aSkirt;
 // per chunk (instanced, see PlanetWorld)
@@ -249,6 +271,13 @@ const vec3 FACE_V[6] = vec3[6](vec3(0.0, 2.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(0.
 
 vec3 faceDir(int f, vec2 uv) {
   return normalize(FACE_O[f] + uv.x * FACE_U[f] + uv.y * FACE_V[f]);
+}
+
+// camera distance to the relief band [R, R + uLodBand] along direction d
+// (PlanetWorld._capDistance bounds it from below for a whole node)
+float lodDistance(vec3 d) {
+  float rr = clamp(dot(cameraPosition, d), uRadius, uRadius + uLodBand);
+  return distance(cameraPosition, d * rr);
 }
 
 varying vec3 vDir;
@@ -277,10 +306,11 @@ void main() {
   // by the time they swap. k from the vertex's own distance: continuous
   // across chunks.
   vec2 grid = floor(position.xy * uGridRes + 0.5);
-  float dv = distance(cameraPosition, faceDir(face, iNode.xy + grid / uGridRes * iNode.z) * uRadius);
+  float dv = lodDistance(faceDir(face, iNode.xy + grid / uGridRes * iNode.z));
   float morph = clamp((dv - iMorph.x) / max(iMorph.y - iMorph.x, 1e-3), 0.0, 1.0);
   grid -= fract(grid * 0.5) * 2.0 * morph;
   vec3 dir = faceDir(face, iNode.xy + grid / uGridRes * iNode.z);
+  gOctSpacing = clamp(lodDistance(dir) * uLodSpacing.x, uLodSpacing.y, uLodSpacing.z);
 #ifdef WARP_VARYING
   mat3 JwT;
   vec3 pw = warpDomain(dir, JwT);
@@ -329,12 +359,18 @@ ${NOISE_FUNCTIONS_GLSL}
 ${TOON_GLSL}
 ${ATMOSPHERE_GLSL}
 ${CLOUD_FIELD_GLSL}
+varying vec3 vDir;
+varying vec3 vWorldPos;
+// rock strata / waterline height: the interpolated vertex radius (smooth at
+// the pixel scale, unlike the analytic height's float noise)
+#define STRATA_H(h) ((length(vWorldPos) - uRadius) / uHeightScale)
 ${SURFACE_GLSL}
 ${PLANET_PAINT_GLSL}
 ${PLANET_PAINT_ALBEDO_GLSL}
+${TREE_UNIFORMS_GLSL}
+${TREE_COVER_GLSL}
+${TREE_SHADOW_GLSL}
 
-varying vec3 vDir;
-varying vec3 vWorldPos;
 #ifdef ANALYTIC_TERRAIN_DEPTH
 uniform mat4 projectionMatrix;
 varying float vSkirt;
@@ -413,38 +449,65 @@ void main() {
   vec3 gt = finalGrad - dir * dot(finalGrad, dir);
   vec3 n = normalize(dir - gt / r);
   float slope = 1.0 - clamp(dot(n, dir), 0.0, 1.0);
+  float fp = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
 
   // to-scale procedural detail: octaves fade with the pixel footprint
-  float fp = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
-  vec3 dSlope;
-  float det = surfaceDetail(vWorldPos, fp, dSlope);
+  vec3 dSlope, dCrag;
+  float det = surfaceDetail(vWorldPos, fp, dSlope, dCrag);
 
-  float rock, snow;
+  float rock, snow, ledge;
+  // height change per pixel (relief units), at most the footprint along the
+  // slope (surfaceAlbedoL refines it)
+  float zw = fp * sqrt(slope * (2.0 - slope)) / uHeightScale;
+  vec4 treeSp = vec4(1.0, 0.0, 0.0, 0.0);
+  float treeDry, treeCold;
+  float cover = 0.0;
 #ifdef LOW_VARYING
   // climate noises: same corrected interpolation, in dir space
   float jitN = vClim.x + 0.5 * (dot(vJitG, dir) - vClim.z);
   float moistN = vClim.y + 0.5 * (dot(vMoistG, dir) - vClim.w);
-  vec3 albedo = surfaceAlbedoN(dir, h, slope, cLow, mtn, det, true, jitN, moistN, rock, snow);
+  vec3 albedo = surfaceAlbedoL(dir, h, slope, cLow, mtn, det, true, jitN, moistN, zw, rock, snow, ledge);
+  // (an if: the cover costs noise lookups only where trees can grow)
+  if (uTreeDensity > 0.0 && h > uSeaLevel) cover = treeCoverN(dir, h, slope, cLow, mtn, true, jitN, moistN, treeSp, treeDry, treeCold);
 #else
-  vec3 albedo = surfaceAlbedo(dir, h, slope, cLow, mtn, det, rock, snow);
+  vec3 albedo = surfaceAlbedoL(dir, h, slope, cLow, mtn, det, false, 0.0, 0.0, zw, rock, snow, ledge);
+  if (uTreeDensity > 0.0 && h > uSeaLevel) cover = treeCover(dir, h, slope, cLow, mtn, treeSp, treeDry, treeCold);
 #endif
+  albedo = forestFloor(albedo, cover, treeSp, distance(vWorldPos, cameraPosition));
 
+  // drainage gullies: shading normal + albedo (above the sea, not under
+  // deep snow)
+  // (an if, not ?: — HLSL evaluates both sides of a select)
+  vec4 gully = vec4(0.0);
+  if (h > uSeaLevel && snow < 0.95) gully = erosionGullies(vWorldPos, n, gt / r, fp, det) * (1.0 - snow);
+  n = normalize(n - gully.yzw);
+  albedo = gullyTone(albedo, gully.x, snow, rock, det);
   albedo = paintedAlbedo(dir, albedo, rock, snow);
+  // strata ledges on rock faces: hard beds stand proud (lit tops, shadowed
+  // undercuts), soft ones recede; tilts the normal along the up direction
+  n = normalize(n - (dir - n * dot(dir, n)) * ledge);
 
-  // detail bump: rough rock, softer vegetation, smooth snow
-  float bump = h < uSeaLevel ? 0.12 : mix(0.22, 0.55, rock) * (1.0 - snow * 0.65);
-  vec3 ds = dSlope - n * dot(dSlope, n);
+  // detail bump: creased crags on bare rock, soft rolling ground under
+  // vegetation, smooth snow
+  // (cliff faces: subdued, so the bedding ledges read through the crags)
+  float bump = h < uSeaLevel ? 0.12 : mix(0.16, mix(0.42, 0.2, smoothstep(0.18, 0.4, slope)), rock) * (1.0 - snow * 0.7);
+  vec3 dsl = mix(dSlope, dCrag, rock);
+  vec3 ds = dsl - n * dot(dsl, n);
   vec3 nd = normalize(n - ds * bump);
 
   // sun: atmospheric transmittance (reddens at the terminator, planet
   // shadow on the night side), cloud shadows; sky light from above
   float rainHere;
   vec3 sun = sunIrradiance(vWorldPos) * (1.0 - cloudShadowRain(vWorldPos, rainHere));
+  // the trees' shadows (above the sea)
+  if (h > uSeaLevel) sun *= treeShadow(vWorldPos, 0.0);
   // ground soaked under rain: darker (water fills the pores); snow and
   // the seabed stay as they are
   albedo *= 1.0 - smoothstep(0.03, 0.45, rainHere) * 0.42 * (1.0 - snow) * step(uSeaLevel, h);
   float ndl = max(dot(nd, uSunDir), 0.0) * smoothstep(-0.05, 0.12, dot(n, uSunDir) + 0.1);
   float diff = toonShade(ndl);
+  // shallow seabed: caustics add to the direct sunlight
+  if (h < uSeaLevel) diff *= 1.0 + seabedCaustics(vWorldPos, fp, (uSeaLevel - h) * uHeightScale);
   vec3 col = albedo * (sun * diff + skyIrradiance(vWorldPos, nd)) / PI;
 
   gl_FragColor = vec4(col, 1.0);

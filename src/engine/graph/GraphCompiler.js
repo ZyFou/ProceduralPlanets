@@ -9,7 +9,7 @@ import { add, scale, mix, clampD, dual, directionDual, fbmD, classicD } from './
 const stable = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
 const terrainUniforms = Object.fromEntries(TERRAIN_KEYS.filter(key => key !== 'octaves').map(key => [key, `u${key[0].toUpperCase()}${key.slice(1)}`]));
 const helpers = [...new Set([...NOISE_FUNCTIONS_GLSL.matchAll(/(?:float|vec[234]|mat[234]|HeightLow)\s+(\w+)\s*\(/g)].map(m => m[1]))];
-const privateNames = [...helpers, 'OCT_ROT', 'CONT_GAIN', 'RIDGE_BIAS', 'RIDGE_GAIN', 'CONT_LOW', 'HeightLow'];
+const privateNames = [...helpers, 'OCT_ROT', 'CONT_GAIN', 'RIDGE_BIAS', 'RIDGE_GAIN', 'RIDGE_WARP', 'RIDGE_AVG', 'RIDGED_OCT', 'RIDGE_ROUND', 'FBM_MEAN', 'FBM_SPREAD', 'CONT_LOW', 'HeightLow'];
 const identifierRegex = names => new RegExp(`\\b(${names.join('|')})\\b`, 'g');
 
 /** The compiler owns immutable snapshots; UI metadata never enters signatures. */

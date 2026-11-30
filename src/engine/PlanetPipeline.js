@@ -218,6 +218,52 @@ void main() {
 `;
 
 // ---------------------------------------------------------------------------
+// Shore map: a coarse, CONSERVATIVE height cubemap (each texel holds the
+// highest of 9 samples over its footprint). The ocean only evaluates the
+// exact terrain height (the whole height field: ~20 noise lookups) where
+// this map says land may be near; open water skips it. Re-baked only when
+// the terrain's shape changes.
+// ---------------------------------------------------------------------------
+const SHORE_SIZE = 256;
+const RIPPLE_OCTAVES = 9;        // fine ripple octaves (oceanNormal), after the 6 noise ones
+const RIPPLE_FREQ = 0.6;         // simplex lattice per ripple wavelength (features ~ the cubic noise's)
+// each ripple octave's lattice turned its own way (no shared grid axes)
+const RIPPLE_ROT = Array.from({ length: RIPPLE_OCTAVES }, (_, k) => {
+  const axis = new THREE.Vector3(Math.sin(k * 2.4 + 0.3), Math.cos(k * 1.7 + 1.1), Math.sin(k * 0.9 + 2.0)).normalize();
+  return new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationAxis(axis, 0.7 + k * 2.39996));
+});
+const _rX = new THREE.Vector3();
+const SHORE_FRAGMENT = /* glsl */ `
+precision highp float;
+#define OCTAVES 4
+${NOISE_UNIFORMS_GLSL}
+${NOISE_FUNCTIONS_GLSL}
+
+uniform float uFace;
+uniform float uFaceSize;
+
+vec3 shoreFaceDir(float face, vec2 st) {
+  if (face < 0.5) return vec3(1.0, -st.y, -st.x);
+  if (face < 1.5) return vec3(-1.0, -st.y, st.x);
+  if (face < 2.5) return vec3(st.x, 1.0, st.y);
+  if (face < 3.5) return vec3(st.x, -1.0, -st.y);
+  if (face < 4.5) return vec3(st.x, -st.y, 1.0);
+  return vec3(-st.x, -st.y, -1.0);
+}
+
+void main() {
+  vec2 st = gl_FragCoord.xy / uFaceSize * 2.0 - 1.0;
+  float half_ = 1.0 / uFaceSize;
+  float hm = 0.0;
+  for (int y = -1; y <= 1; y++)
+  for (int x = -1; x <= 1; x++) {
+    hm = max(hm, height01(normalize(shoreFaceDir(uFace, st + vec2(float(x), float(y)) * half_))));
+  }
+  gl_FragColor = vec4(hm, 0.0, 0.0, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
 // Tileable 3D noise volumes (one layer per draw). The shaders only ever use
 // the Worley octaves as one weighted sum, so it is baked pre-summed:
 //   r = Worley fbm (4 / 8 / 16 cells, 0.625 / 0.25 / 0.125), g = Perlin-Worley
@@ -535,24 +581,27 @@ void main() {
           // rain clouds are heavier and darker (big drops absorb and scatter
           // forward): denser, greyer
           float heavy = 1.0 + w.z * 0.9;
-          // light march toward the sun (cone-ish growing steps)
+          // light march toward the sun (cone-ish growing steps); none on
+          // the night side, where there is no sunlight to attenuate
+          vec3 sunC = sunIrradiance(p);
           float odL = 0.0;
-          float ls = thick * 0.06;
-          vec3 lp = p;
-          for (int j = 0; j < 5; j++) {
-            lp += uSunDir * ls;
-            float rl = length(lp);
-            float hj = (rl - uCloudBottom) / thick;
-            vec3 dl = cloudRotate(lp / rl + sh * sat(hj));
-            odL += cloudShape(rl, dl, col, j < 2, hj) * ls;
-            ls *= 1.6;
+          if (max(sunC.r, max(sunC.g, sunC.b)) > 1e-4) {
+            float ls = thick * 0.06;
+            vec3 lp = p;
+            for (int j = 0; j < 5; j++) {
+              lp += uSunDir * ls;
+              float rl = length(lp);
+              float hj = (rl - uCloudBottom) / thick;
+              vec3 dl = cloudRotate(lp / rl + sh * sat(hj));
+              odL += cloudShape(rl, dl, col, j < 2, hj) * ls;
+              ls *= 1.6;
+            }
           }
           odL *= sigma * heavy;
 
           float ms = dot(msPh, exp(-odL * vec3(1.0, 0.55, 0.3025)));
           // powder: dark crevices where light has not diffused in yet
           float powder = 1.0 - exp(-dens * sigma * thick * 0.15);
-          vec3 sunC = sunIrradiance(p);
           // sky light: less of the dome reaches deep under a tall top
           float skyVis = mix(0.4, 1.0, sat(hf / max(col.g.w, 0.05)));
           vec3 amb = skyIrradiance(p, d) / PI * skyVis * ambTint * mix(1.0, 0.45, w.z);
@@ -658,7 +707,10 @@ void main() {
     float len = t1 - t0;
     // equal slices of the crossing, at least ~24 across the layer's depth;
     // a camera inside the layer starts fine and grows its steps with distance
-    float steps = clamp(len / (thick / 24.0), 16.0, uCloudSteps);
+    // LOD: no slice finer than ~0.8 pixel footprints at the layer (an
+    // orbital view needs far fewer than a camera in the clouds)
+    float foot0 = max(t0, 0.0) * uCloudPixelAngle;
+    float steps = clamp(len / max(thick / 24.0, foot0 * 0.8), 12.0, uCloudSteps);
     float dtSlice = len / steps;
     float dtMin = thick / (steps * 0.383);
     float lodScale = uV2NoiseFreq * 86.0;
@@ -693,7 +745,8 @@ void main() {
         float foot = t * uCloudPixelAngle;
         float lod = clamp(log2(max(stride, foot) * lodScale), 0.0, 5.0);
         float wlod = clamp(log2(foot * wlodScale * 0.7), 0.0, 5.0);
-        float dn = cloudV2Density(p, r, hf, gw, lod, wlod, true);
+        // erosion taps only where they are larger than the sample footprint
+        float dn = cloudV2Density(p, r, hf, gw, lod, wlod, lod < 3.5);
         if (dn > 0.0) {
           rainSeen = max(rainSeen, gw.z);
           // rain clouds are heavier and greyer
@@ -702,20 +755,28 @@ void main() {
           // resolved the remaining samples weigh little: they reuse the last
           // lighting, dimmed as they sit deeper in the cloud.
           if (T > 0.22 || lit == vec3(0.0)) {
+            vec3 sunC = sunIrradiance(p);
             float od = 0.0;
-            float ls = lightStep;
-            vec3 lp = p;
-            for (int j = 0; j < 6; j++) {
-              lp += uSunDir * ls;
-              float rl = length(lp);
-              float hj = (rl - uCloudBottom) / thick;
-              od += cloudV2Density(lp, rl, hj, gw, max(lod, 1.0 + float(j) * 0.5), wlod, j < 2) * ls;
-              ls *= 1.6;
+            // night side: no sunlight to march toward
+            if (max(sunC.r, max(sunC.g, sunC.b)) > 1e-4) {
+              // LOD: seen from far (the footprint spans much of the layer),
+              // three longer steps cover the same distance as six
+              bool farL = foot > thick * 0.08;
+              float ls = farL ? lightStep * 2.2 : lightStep;
+              float grow = farL ? 2.4 : 1.6;
+              vec3 lp = p;
+              for (int j = 0; j < 6; j++) {
+                if (farL && j >= 3) break;
+                lp += uSunDir * ls;
+                float rl = length(lp);
+                float hj = (rl - uCloudBottom) / thick;
+                od += cloudV2Density(lp, rl, hj, gw, max(lod, 1.0 + float(j) * 0.5), wlod, j < 2 && !farL) * ls;
+                ls *= grow;
+              }
             }
             od *= sigma * heavy;
             // direct + two wider, deeper-reaching scattering orders
             float lum = exp(-od) * ph + 0.34 * exp(-od * 0.26) * phSoft + 0.11 * exp(-od * 0.06);
-            vec3 sunC = sunIrradiance(p);
             vec3 amb = skyIrradiance(p, d) / PI * mix(0.55, 1.35, hf) * ambTint * exp(-dn * 0.6)
                      * mix(1.0, 0.45, gw.z);
             // light bounced off the sunlit ground below the bases
@@ -776,7 +837,7 @@ uniform vec2 uCloudMax;         // last texel centre of the rect (UV)
 uniform float uLinearOut;       // embed: 0 tone map + sRGB, 1 linear HDR, 2 tone map (sRGB target encodes)
 
 uniform float uSeaRadius;
-uniform vec3  uWaterAbsorb;
+uniform samplerCube uShoreMap;   // conservative coarse height (shore map)
 uniform float uWaveSize;
 uniform float uWaveHeight;
 uniform float uWaveSpeed;
@@ -845,6 +906,7 @@ vec3 atmosphere(vec3 ro, vec3 rd, float tMax, out vec3 transmittance) {
   // optical depths and sums in units of ds (scaled once at the end)
   vec3 od = vec3(0.0);
   vec3 sumR = vec3(0.0), sumM = vec3(0.0);
+  vec3 sumMS = vec3(0.0);
   for (int i = 0; i < DYN(N); i++) {
     float t = t0 + (float(i) + jit) * ds;
     vec3 p = ro + rd * t;
@@ -852,19 +914,29 @@ vec3 atmosphere(vec3 ro, vec3 rd, float tMax, out vec3 transmittance) {
     float h = max(r - uAtmoGround, 0.0);
     float dR = exp(-h / uAtmoHR);
     float dR2 = dR * dR;
-    float dM = dR2 * dR2 * dR;            // exp(-h / uAtmoHM): HM = HR / 5 (Engine)
+    float dM = dR2;                       // exp(-h / uAtmoHM): HM = HR / 2 (Planet)
     vec3 stepOD = uAtmoRayleigh * dR + vec3(uAtmoMie * 1.11 * dM) + uAtmoOzone * ozoneDensity(h);
-    vec3 w = exp(-(od + stepOD * 0.5) * ds) * atmoTransmittance(r, dot(p, uSunDir) / r);
+    vec3 view = exp(-(od + stepOD * 0.5) * ds);
+    vec3 sunT = atmoTransmittance(r, dot(p, uSunDir) / r);
+    vec3 w = view * sunT;
     sumR += dR * w;
     sumM += dM * w;
+    // light scattered more than once: isotropic, lit by the softened
+    // sunlight around the sample (it still reaches into the twilight)
+    float dayS = smoothstep(-0.25, 0.3, dot(p, uSunDir) / r);
+    sumMS += (uAtmoRayleigh * dR + vec3(uAtmoMie * dM)) * view * sqrt(sunT) * dayS;
     od += stepOD;
   }
   sumR *= ds;
   sumM *= ds;
+  sumMS *= ds;
   transmittance = exp(-od * ds);
   float mu = dot(rd, uSunDir);
   vec3 E = vec3(SUN_E * uSunIntensity);
-  return E * (uAtmoRayleigh * sumR * phaseRayleigh(mu) + uAtmoMie * sumM * phaseHG(mu, 0.76));
+  // multiple scattering (~the second and later orders): brightens and
+  // whitens the sky seen from the ground, most toward the horizon
+  vec3 ms = sumMS * mix(vec3(1.0), uSkyTint, 0.45) * (0.42 / (4.0 * PI));
+  return E * (uAtmoRayleigh * sumR * phaseRayleigh(mu) + uAtmoMie * sumM * phaseHG(mu, 0.76) + ms);
 }
 
 // transmittance of the air between the camera and a point P on its view ray,
@@ -883,7 +955,63 @@ vec3 airBetween(vec3 ro, vec3 P, vec3 rd) {
 // scale). Deep-water dispersion: long waves travel faster. Octaves smaller
 // than ~2 px fold their slope variance into the GGX roughness, so from orbit
 // the ocean shows a broad, correct sun glint; up close, individual waves.
-vec3 oceanNormal(vec3 P, vec3 N, float fp, float wind, out float rough, out float crest) {
+// The finer octaves (ripples, seen only up close) are gradient noise too,
+// evaluated relative to the camera: planet-scale coordinates times ripple
+// frequencies (~1e6) are float noise. Per octave the CPU gives, in double
+// precision, the noise-space point under the camera (skewed for the simplex
+// lattice) split into its lattice cell (mod 4096) and fraction, and the
+// linear map from a camera-relative offset into noise space (frequency and
+// a per-octave rotation that keeps the lattices from lining up).
+#define RIPPLE_OCTAVES 9
+#define RIPPLE_GAIN 2.2
+#define SHORE_SIZE ${SHORE_SIZE}
+uniform vec3 uRippleCell[RIPPLE_OCTAVES];
+uniform vec3 uRippleFrac[RIPPLE_OCTAVES];
+uniform mat3 uRippleMap[RIPPLE_OCTAVES];
+uniform vec3 uRippleWind;       // the wind direction at the camera
+uniform vec3 uRippleUp;         // the vertical at the camera
+
+// Simplex gradient noise (4 corners: about half the cost of the lattice
+// noise, and no axis-aligned grid) at the SKEWED lattice point cell + u
+// (cell integer-valued, u small). The lattice repeats every 4096 cells
+// (the CPU wraps the camera's cell: the hash wraps with it). Returns the
+// value (~gnoise's range) and its gradient w.r.t. the unskewed coordinates.
+vec4 rippleNoise(vec3 cell, vec3 u) {
+  vec3 iu = floor(u);
+  vec3 g = u - iu;
+  vec3 x0 = g - (g.x + g.y + g.z) * (1.0 / 6.0);
+  // which simplex of the skewed cube: the rank order of x0's components
+  vec3 s = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - s;
+  vec3 i1 = min(s, l.zxy);
+  vec3 i2 = max(s, l.zxy);
+  vec3 x1 = x0 - i1 + 1.0 / 6.0;
+  vec3 x2 = x0 - i2 + 2.0 / 6.0;
+  vec3 x3 = x0 - 0.5;
+  // corner gradients: the hash of the wrapped lattice index
+  vec3 c0 = mod(cell + iu, 4096.0);
+  vec3 c1 = mod(cell + iu + 1.0, 4096.0);
+  vec3 g0 = hash33(c0);
+  vec3 g1 = hash33(mix(c0, c1, i1));
+  vec3 g2 = hash33(mix(c0, c1, i2));
+  vec3 g3 = hash33(c1);
+  vec4 t = max(0.5 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+  vec4 t2 = t * t;
+  vec4 t4 = t2 * t2;
+  vec4 gx = vec4(dot(g0, x0), dot(g1, x1), dot(g2, x2), dot(g3, x3));
+  float v = dot(t4, gx);
+  vec4 w = -8.0 * t2 * t * gx;
+  vec3 d = t4.x * g0 + t4.y * g1 + t4.z * g2 + t4.w * g3
+         + w.x * x0 + w.y * x1 + w.z * x2 + w.w * x3;
+  return vec4(v, d) * 52.0;
+}
+
+// Pr = P - camera (exact: the caller's rd * t, not a difference of
+// planet-scale positions)
+// lace: a fine ridged web from the ripple octaves (metres to decimetres)
+// for the surf's foam up close: x = the web (~0.42 on average), y = how
+// much of it is resolved (0 from afar).
+vec3 oceanNormal(vec3 P, vec3 Pr, vec3 N, float fp, float wind, out float rough, out float crest, out vec2 lace) {
   float t = uTime * uWaveSpeed;
   vec3 windDir = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-4, 0.0, 0.0));
   vec3 slope = vec3(0.0);
@@ -891,9 +1019,15 @@ vec3 oceanNormal(vec3 P, vec3 N, float fp, float wind, out float rough, out floa
   crest = 0.0;
   float wl = max(uWaveSize, 0.01);
   float amp = 1.0;
-  for (int i = 0; i < DYN(6); i++) {
+  // the fine ripples come in patches (gusts ruffle the surface in places)
+  float patches = 0.0;
+  vec3 dW = vec3(0.0), dN = vec3(0.0);
+  float laceSum = 0.0, laceW = 0.0;
+  for (int i = 0; i < DYN(RIPPLE_OCTAVES + 6); i++) {
     float f = 1.0 / wl;
-    float fade = 1.0 - smoothstep(0.18, 0.45, f * fp);
+    // LOD: octaves under ~3 px fold into the roughness (the glint keeps
+    // their slope variance; evaluating them only adds shimmer)
+    float fade = 1.0 - smoothstep(0.12, 0.32, f * fp);
     if (fade <= 0.0) {
       // sub-pixel octave (and all finer ones): only its slope variance
       // survives, folded into the roughness
@@ -903,17 +1037,50 @@ vec3 oceanNormal(vec3 P, vec3 N, float fp, float wind, out float rough, out floa
       continue;
     }
     float travel = sqrt(wl) * t * 0.9;
-    vec3 q = (P - windDir * travel) * f + float(i) * vec3(7.13, 3.31, 5.97)
-           + N * (t * 0.22 * sqrt(uWaveSize * f));
-    vec4 n = gnoised(q);
-    // squash along the wind so crests run across it
-    vec3 g = n.yzw - windDir * dot(n.yzw, windDir) * 0.35;
-    slope += g * (amp * fade);
-    lost += amp * amp * (1.0 - fade);
-    if (i < 2) crest += n.x * fade * (i == 0 ? 0.7 : 0.45);
+    vec3 g;
+    float nx = 0.0;
+    if (i < 6) {
+      vec3 q = (P - windDir * travel) * f + float(i) * vec3(7.13, 3.31, 5.97)
+             + N * (t * 0.22 * sqrt(uWaveSize * f));
+      vec4 n = gnoised(q);
+      nx = n.x;
+      // squash along the wind so crests run across it
+      g = n.yzw - windDir * dot(n.yzw, windDir) * 0.35;
+    } else {
+      // ripples: irregular gradient noise (no regular wave trains: those
+      // read as a grid), crests squashed across the wind, in gusty patches
+      if (patches == 0.0) {
+        patches = 0.45 + 0.55 * sat(0.5 + gnoise(P * (0.35 * f) + vec3(t * 0.02, 0.0, 0.0)) * 1.2);
+        // how far the wind and the vertical have turned from the camera's
+        dW = windDir - uRippleWind;
+        dN = N - uRippleUp;
+      }
+      int k = i - 6;
+      mat3 A = uRippleMap[k];
+      // the same domain as the octaves above: (P - wind * travel + N * lift)
+      // through f * R_k, the camera's share added on the CPU
+      float lift = t * 0.22 * sqrt(uWaveSize * wl);
+      vec3 q = A * (Pr - dW * travel + dN * lift);
+      vec4 n = rippleNoise(uRippleCell[k], uRippleFrac[k] + q + (q.x + q.y + q.z) * (1.0 / 3.0));
+      // d/dP = A^T grad, per unit of this octave's frequency
+      vec3 gw = (n.yzw * A) * wl;
+      g = (gw - windDir * dot(gw, windDir) * 0.35) * (RIPPLE_GAIN * patches);
+      if (k < 6) {
+        float r = sat(1.0 - abs(n.x) * 2.4);
+        laceSum += r * r * fade;
+        laceW += fade;
+      }
+    }
+    // the long swell is gentle: most of the surface's slope is in the
+    // short waves and ripples (no broad dark smears up close)
+    float shape = mix(0.35, 1.0, smoothstep(0.0, 4.0, float(i)));
+    slope += g * (amp * fade * shape);
+    lost += amp * amp * shape * shape * (1.0 - fade);
+    if (i < 2) crest += nx * fade * (i == 0 ? 0.7 : 0.45);
     wl *= 0.53;
     amp *= 0.9;
   }
+  lace = vec2(laceW > 0.0 ? laceSum / laceW : 0.42, laceW / 6.0);
   float steep = uWaveHeight * 0.16 * mix(0.3, 1.0, wind);
   slope -= N * dot(slope, N);
   rough = sqrt(0.0016 + lost * steep * steep * 0.9);
@@ -925,7 +1092,7 @@ float foamPattern(vec3 P, float fp, float t) {
   float s = 0.0, wsum = 0.0;
   float f = 1.0 / max(uWaveSize * 0.28, 0.005);
   float a = 1.0;
-  for (int i = 0; i < DYN(3); i++) {
+  for (int i = 0; i < DYN(5); i++) {
     float fade = 1.0 - smoothstep(0.18, 0.45, f * fp);
     float n = 0.0;
     if (fade > 0.0) {
@@ -941,32 +1108,135 @@ float foamPattern(vec3 P, float fp, float t) {
   return s / wsum;
 }
 
-vec3 shadeOcean(vec3 ro, vec3 rd, float tW, float tExit, float sceneT, bool noFloor, vec3 seabed) {
+// paintHeight with explicit LOD fetches: an implicit-derivative texture()
+// inside a branch makes the compiler flatten the branch (D3D), and every
+// pixel would pay the height field behind it
+float paintHeightLod(vec3 d) {
+  if (uPaintActive < 0.5) return 0.0;
+  vec3 fuv = paintFaceUV(d);
+  vec2 p = fuv.xy * uPaintResolution;
+  vec2 lo = floor(p), hi = min(lo + 1.0, vec2(uPaintResolution)), t = p - lo;
+  float side = uPaintResolution + 1.0;
+  vec2 scale = vec2(side, side * 2.0);
+  vec2 shift = vec2(0.5);
+  float a = textureLod(uPaintFaces, vec3((lo + shift) / scale, fuv.z), 0.0).r;
+  float b = textureLod(uPaintFaces, vec3((vec2(hi.x, lo.y) + shift) / scale, fuv.z), 0.0).r;
+  float c = textureLod(uPaintFaces, vec3((vec2(lo.x, hi.y) + shift) / scale, fuv.z), 0.0).r;
+  float e = textureLod(uPaintFaces, vec3((hi + shift) / scale, fuv.z), 0.0).r;
+  return mix(mix(a, b, t.x), mix(c, e, t.x), t.y);
+}
+
+// The ground's slope (tangential gradient of its radius): one difference
+// of the height a few metres uphill, the uphill way from the coarse shore
+// map. Cheaper than the analytic gradient (or a second difference), and
+// smoother than the height's float noise (steps between ~2 m blocks).
+// r0: the radius at dir; fp: the pixel footprint there.
+vec3 groundSlope(vec3 dir, float r0, float fp) {
+  vec3 t1 = normalize(cross(dir, abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 t2 = cross(dir, t1);
+  float e = 2.0 / float(SHORE_SIZE);
+  vec2 g = vec2(textureLod(uShoreMap, dir + t1 * e, 0.0).r - textureLod(uShoreMap, dir - t1 * e, 0.0).r,
+                textureLod(uShoreMap, dir + t2 * e, 0.0).r - textureLod(uShoreMap, dir - t2 * e, 0.0).r);
+  vec3 up = dot(g, g) > 1e-12 ? normalize(t1 * g.x + t2 * g.y) : t1;
+  float d = max(uMetre * 16.0, fp * 2.0);
+  vec3 dk = normalize(dir + up * (d / r0));
+  return up * ((uRadius + terrainHeight(dk) + paintHeightLod(dk) - r0) / d);
+}
+
+// the shore map's (conservative) highest ground around a direction
+float shoreMapRadius(vec3 dir) {
+  return uRadius + textureLod(uShoreMap, dir, 0.0).r * uHeightScale + paintHeightLod(dir);
+}
+
+// Foam widths, across the shore (horizontal world units): the swash line
+// at the water's edge, the surf zone below it. At least a pixel or two:
+// from afar the coast keeps a thin highlight.
+float foamScale() { return 0.5 + uFoamWidth * 2.0; }   // 1 at the default width
+float swashWidth(float fp) { return max(uMetre * 4.0 * foamScale(), fp * 1.2); }
+float surfWidth(float fp) { return max(uMetre * 60.0 * foamScale(), fp * 2.0); }
+// the deepest water the surf reaches: waves break in a few metres
+float surfMaxDepth() { return uMetre * 3.5 * foamScale(); }
+
+// Shore foam needs the exact ground under the water point; open water (the
+// shore map's highest nearby ground is well under the deepest foam) skips it.
+// fp: the footprint at the water point.
+bool shoreNear(vec3 N, float fp) {
+  // (the foam widths are across the shore: as a depth, at most a steep
+  // shore's worth of them)
+  return uSeaRadius - shoreMapRadius(N) < max(surfMaxDepth(), swashWidth(fp) * 0.3) + uHeightScale * 0.02;
+}
+
+// Irregularity along the water's edge, metres across (~[-1, 1]). It also
+// hides the exact height's float noise: the height field at planet scale is
+// constant over blocks of ~2 m and steps between them.
+float shoreFray(vec3 P) {
+  return gnoise(P * (1.0 / (uMetre * 1.7))) * 0.6 + gnoise(P * (1.0 / (uMetre * 7.0)) + 3.7) * 0.5;
+}
+
+// Ground just above the waterline: wet sand, darker than dry (water fills
+// the pores) under a thin film that mirrors the sky at grazing angles.
+// dry: the dry ground's radiance; hAbove / slope: its height above the sea
+// and slope; skyI: sky irradiance on the flat ground.
+vec3 wetGround(vec3 P, vec3 N, vec3 V, vec3 dry, float hAbove, float slope, float fp, vec3 skyI) {
+  float wW = uMetre * 8.0 * foamScale();
+  float x = hAbove / max(slope, 0.004) + shoreFray(P) * uMetre * 2.0;
+  // (the swash runs up a metre at most, however flat the beach)
+  float wet = (1.0 - smoothstep(wW * 0.3, wW, x)) * (1.0 - smoothstep(uMetre * 0.6, uMetre * 1.2, hAbove));
+  // (from afar, a band thinner than a pixel only tints it)
+  wet *= min(wW / max(fp, 1e-6), 1.0);
+  if (wet <= 0.0) return dry;
+  float NoV = max(dot(N, V), 0.02);
+  float F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+  vec3 sky = skyI / PI * (1.0 + 2.5 * pow(1.0 - NoV, 4.0));
+  return dry * mix(1.0, 0.62, wet) + sky * (F * 0.25 * wet * wet);
+}
+
+// Ground at the water's edge, at P. dH: how far (across) the mesh point
+// shaded in scene lies from P. Where the mesh dips under the sea, the ray
+// meets the true ground just short of the water point: seen steeply, the
+// mesh point behind is right below and its shading stands; at a grazing
+// angle it is far beyond (seabed, or nothing): sand instead. Within a few
+// decimetres of the sea level the terrain's own sea / land switch is no
+// better than the height's float noise (seabed-shaded patches on dry
+// ground): sand there too.
+vec3 waterlineLand(vec3 P, vec3 N, vec3 rd, float dH, float fp, vec3 scene, vec4 ground, vec3 sunI, vec3 skyI) {
+  float hA = max(ground.x - uSeaRadius, 0.0);
+  float keep = (1.0 - smoothstep(uMetre * 2.0 + fp, uMetre * 8.0 + fp * 3.0, dH))
+             * smoothstep(uMetre * 0.1, uMetre * 0.3, hA);
+  // (lit like the terrain: by the exact ground's normal)
+  vec3 ng = normalize(N - ground.yzw);
+  vec3 sand = lin(uColSand) * (sunI * toonShade(max(dot(ng, uSunDir), 0.0)) + skyI * (0.62 + 0.38 * dot(ng, N))) / PI;
+  return wetGround(P, N, -rd, mix(sand, scene, keep), hA, length(ground.yzw), fp, skyI);
+}
+
+// ground: the exact ground under the water point, radius and slope (x < 0:
+// open water, not evaluated). sunI / skyI: the light at the water point.
+vec3 shadeOcean(vec3 ro, vec3 rd, float tW, float tExit, float sceneT, bool noFloor, vec3 seabed, vec4 ground,
+                vec3 sunI, vec3 skyI) {
   // A distant island or the far side of the planet can be beyond the ray's
   // water interval. It is not this water column's seabed: using its radius
   // produces zero depth and paints shoreline foam across open ocean.
   noFloor = noFloor || sceneT >= tExit;
-  vec3 P = ro + rd * tW;
+  vec3 Pr = rd * tW;
+  vec3 P = ro + Pr;
   vec3 N = normalize(P);
   vec3 V = -rd;
   float NoVm = max(dot(N, V), 0.02);
-  float fp = max(tW * uPixelAngle, 1e-5) / sqrt(NoVm);
+  // footprint: stretched along the view at grazing angles, but only
+  // partly (the across-view axis still resolves the ripples)
+  float fp = max(tW * uPixelAngle, 1e-5) / sqrt(sqrt(NoVm));
   float t = uTime * uWaveSpeed;
+  vec3 L = uSunDir;
+  float muS = max(dot(N, L), 0.0);
 
   // calm / rough regions — visible from orbit as texture in the sun glint
   float wind = sat(0.55 + (gnoise(P * (5.0 / uRadius) + uSeedOffset * 0.2)
                          + 0.5 * gnoise(P * (13.0 / uRadius) + 3.1)) * 1.1);
 
   float rough, crest;
-  vec3 n = oceanNormal(P, N, fp, wind, rough, crest);
+  vec2 lace;
+  vec3 n = oceanNormal(P, Pr, N, fp, wind, rough, crest, lace);
   float NoV = max(dot(n, V), 1e-3);
-
-  // lighting at the surface
-  vec3 L = uSunDir;
-  float shadow = cloudShadow(P);
-  vec3 sunI = sunIrradiance(P) * (1.0 - shadow);
-  vec3 skyI = skyIrradiance(P, N);
-  float muS = max(dot(N, L), 0.0);
 
   // water column: Beer-Lambert along the view path through the real depth,
   // sunlight attenuated on its way down to the seabed; single scattering
@@ -976,14 +1246,34 @@ vec3 shadeOcean(vec3 ro, vec3 rd, float tW, float tExit, float sceneT, bool noFl
   vec3 Tv = exp(-uWaterAbsorb * pathLen);
   vec3 Td = exp(-uWaterAbsorb * vDepth / max(muS, 0.12));
   vec3 bodyAlb = srgbToLinear(uColDeep);
-  vec3 inscatter = bodyAlb * (sunI * muS + skyI) / PI * (1.0 - Tv);
-  vec3 refr = (noFloor ? vec3(0.0) : seabed * Tv * Td) + inscatter;
+  vec3 lightIn = (sunI * muS + skyI) / PI;
+  vec3 refr = (noFloor ? vec3(0.0) : seabed * Tv * Td) + bodyAlb * lightIn * (1.0 - Tv);
+  float depth = max(uSeaRadius - ground.x, 0.0);
+  // Shallow water seen at a grazing angle: the mesh point behind (its error
+  // is metres) can lie far beyond the true seabed, the ray passing over the
+  // mesh's dips: near sand here, far silt there, triangle by triangle. There
+  // the seabed is the exact depth under P instead: sand, with its caustics.
+  // Seen steeply, the mesh point is right below and its own shading stands.
+  float sink = max(-dot(rd, N), 0.0);
+  float exact = ground.x < 0.0 ? 0.0
+              : (1.0 - smoothstep(uMetre * 4.0, uMetre * 20.0, depth)) * (noFloor ? 1.0 : 1.0 - smoothstep(0.25, 0.7, sink));
+  if (exact > 0.0) {
+    // (a level seabed, and a floor on the descent: at a grazing angle the
+    // path would hinge on centimetres of depth, and the exact height is
+    // only that good in ~2 m blocks)
+    float l = min(depth / max(sink, 0.08), max(tExit - tW, 0.0));
+    float caus = seabedCaustics(P + rd * l, fp, depth);
+    vec3 bed = lin(uColSand) * (sunI * muS * (1.0 + caus) + skyI) / PI;
+    vec3 Tv2 = exp(-uWaterAbsorb * l);
+    vec3 Td2 = exp(-uWaterAbsorb * depth / max(muS, 0.12));
+    refr = mix(refr, bed * Tv2 * Td2 + bodyAlb * lightIn * (1.0 - Tv2), exact);
+  }
 
   // reflection: sky dome (brighter toward the horizon) + GGX sun glint
   vec3 R = reflect(-V, n);
   float up = max(dot(R, N), 0.0);
   float Fv = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
-  vec3 skyRefl = skyIrradiance(P, N) / PI * (1.0 + 2.5 * pow(1.0 - up, 4.0));
+  vec3 skyRefl = skyI / PI * (1.0 + 2.5 * pow(1.0 - up, 4.0));
 
   vec3 H = normalize(L + V);
   float NoL = max(dot(n, L), 0.0);
@@ -999,24 +1289,48 @@ vec3 shadeOcean(vec3 ro, vec3 rd, float tW, float tExit, float sceneT, bool noFl
 
   vec3 col = refr * (1.0 - Fv) + skyRefl * Fv + spec;
 
-  // foam: solid band at the waterline, surf lines rolling in over the
-  // shelf, whitecaps on big crests where the wind is strong
+  // Foam, laid out ACROSS the shore (horizontal distance to the water's
+  // edge; a band in water depth spreads hundreds of metres wide over a
+  // gentle seabed): a thin swash line at the edge, broken foam and
+  // breakers over a narrow surf zone, whitecaps on big crests where the
+  // wind is strong
   float foam = 0.0;
-  float tex = foamPattern(P, fp, t);
-  if (uFoamAmount > 0.001) {
-    // Foam belongs to the water point P, not to the terrain hit farther
-    // along the viewing ray. At grazing angles that hit can be a distant
-    // shore and project its foam across deep foreground water.
-    float shoreDepth = max(uSeaRadius - (uRadius + terrainHeight(N) + paintHeight(N)), 0.0);
-    float fw = max(uFoamWidth * uHeightScale * 0.05, 1e-3);
-    float shore = 1.0 - smoothstep(0.0, fw, shoreDepth - (tex - 0.45) * fw * 1.2);
-    // breakers: short broken crests rolling in, only close to shore
-    float phase = shoreDepth / fw * 1.1 - t * 0.45 + gnoise(P * (0.6 / max(uWaveSize, 0.01))) * 0.8;
+  float swashW = swashWidth(fp);
+  float surfW = surfWidth(fp);
+  float surfDepth = surfMaxDepth();
+  // (the caller evaluates the ground only near a shore: see shoreNear)
+  bool nearShore = ground.x >= 0.0;
+  // the lacy foam texture only where something uses it (shore foam, molten
+  // crust, sea ice toward the poles): open water skips its noise octaves
+  float tex = 0.45;
+  if (nearShore || uWaterEmissive > 0.001 || abs(N.y) > 0.55) tex = foamPattern(P, fp, t);
+  if (uFoamAmount > 0.001 && nearShore) {
+    // (the ground under the water point P, not the terrain hit farther
+    // along the ray: at grazing angles that can be a distant shore)
+    // horizontal distance to the water's edge (first order: depth over
+    // the seabed slope)
+    float x = depth / max(length(ground.yzw), 0.004);
+    // the foam's texture: the coarse lace from afar, the ripples' fine web
+    // up close
+    float ft = mix(tex, lace.x, 0.6 * min(lace.y * 2.0, 1.0));
+    // swash line: the edge of the last wave's run-up, a solid line at the
+    // very edge and lace behind it, frayed by more than the exact height's
+    // float noise (steps ~a metre across)
+    float fray = x < swashW * 1.5 + uMetre * 2.0 ? shoreFray(P) : 0.0;
+    float xs = (x + (ft - 0.42) * swashW * 1.6 + fray * uMetre * 1.5) / swashW;
+    float swash = max(1.0 - smoothstep(0.05, 0.3, xs), (1.0 - smoothstep(0.2, 1.0, xs)) * smoothstep(0.3, 0.55, ft));
+    // surf zone: foam left by broken waves, densest by the shore and
+    // thinning out across the zone, and a few breakers rolling in (lines
+    // along the shore, broken up)
+    float zone = (1.0 - smoothstep(0.0, surfW, x)) * (1.0 - smoothstep(surfDepth * 0.4, surfDepth, depth));
+    float patches = smoothstep(0.56 - zone * 0.14, 0.7 - zone * 0.1, ft) * smoothstep(0.0, 0.3, zone);
+    float spacing = surfW * 0.38;
+    float phase = x / spacing + t * 0.12 + gnoise(P * (0.6 / max(uWaveSize, 0.01))) * 0.8;
     float fr = fract(phase);
-    float surf = smoothstep(0.7, 0.9, fr) * (1.0 - smoothstep(0.9, 1.0, fr));
-    surf = mix(surf, 0.1, smoothstep(0.15, 0.45, fwidth(phase)));
-    surf *= (1.0 - smoothstep(fw * 0.8, fw * 2.2, shoreDepth)) * smoothstep(0.45, 0.75, tex);
-    foam = max(shore, surf * 0.85) * smoothstep(0.2, 0.55, tex + shore * 0.3);
+    float brk = smoothstep(0.72, 0.9, fr) * (1.0 - smoothstep(0.9, 1.0, fr)) * smoothstep(0.38, 0.62, ft);
+    // lines under ~2 px fold into their mean
+    brk = mix(brk, 0.08, smoothstep(0.15, 0.45, fp / (spacing * sqrt(NoVm))));
+    foam = max(swash, max(patches * 0.75, brk * zone * 0.9));
   }
   // whitecaps: small blotches streaked along the wind on the big crests
   float capFade = 1.0 - smoothstep(0.18, 0.45, fp * 2.2 / max(uWaveSize, 0.01));
@@ -1163,10 +1477,12 @@ void main() {
   bool bg = depth >= 1.0;
   vec4 vp = uInvProj * vec4(vUv * 2.0 - 1.0, bg ? 1.0 : depth * 2.0 - 1.0, 1.0);
   vp /= vp.w;
-  vec3 wp = (uCamWorld * vec4(vp.xyz, 1.0)).xyz;
+  // the view ray from camera-space values only (the difference of two
+  // planet-scale positions loses ~a centimetre, varying with the depth
+  // behind; at grazing angles that slides the water hit along the ray)
   vec3 ro = uCamPos;
-  vec3 rd = normalize(wp - ro);
-  float sceneT = bg ? 1e20 : length(wp - ro);
+  vec3 rd = normalize(mat3(uCamWorld) * vp.xyz);
+  float sceneT = bg ? 1e20 : length(vp.xyz);
 
 #ifdef STAR_MODE
   {
@@ -1198,12 +1514,78 @@ void main() {
 
   if (uWaterOn > 0.5) {
     vec2 to = raySphere(ro, rd, uSeaRadius);
-    if (to.x < to.y && to.y > 0.0) {
-      float tW = max(to.x, 0.0);
-      if (tW < sceneT) {
-        col = shadeOcean(ro, rd, tW, to.y, sceneT, bg, scene);
-        surfT = tW;
+    bool sea = to.x < to.y && to.y > 0.0;
+    float tW = max(to.x, 0.0);
+    // The ground is a mesh (vertices ~77 m apart at the finest LOD): by the
+    // waterline its triangles dip under the sea where the true ground
+    // stands above it, and stand above the sea where the true ground is
+    // under it (a sawtooth shore). Near the camera the exact height decides
+    // between land and water, on both sides of the mesh's shoreline.
+    float nearT = uHeightScale * 0.25;
+    bool front = sea && tW < sceneT;          // the water in front of the mesh
+    vec3 Ps = ro + rd * sceneT;
+    float rS = length(Ps);
+    vec3 Nw = normalize(ro + rd * tW);
+    // which ground to evaluate (one point: the height field is costly):
+    // under the water point near a shore (foam; land where the mesh dips
+    // under the sea), or under the mesh point just above the sea (water
+    // where the mesh stands above it; wet sand by the water's edge)
+    float fpW = tW * uPixelAngle / sqrt(sqrt(max(-dot(Nw, rd), 0.02)));
+    bool atW = front && ((uFoamAmount > 0.001 && shoreNear(Nw, fpW))
+                         || (tW < nearT && shoreMapRadius(Nw) > uSeaRadius));
+    bool atS = !front && !bg && sceneT < nearT && rS < uSeaRadius + uMetre * 4.0;
+    vec4 ground = vec4(-1.0, 0.0, 0.0, 0.0);
+    if (atW || atS) {
+      // the height, and its slope (two more heights) only by the water's
+      // edge, the one place that uses it (swash, surf, wet sand)
+      vec3 Ng = atW ? Nw : Ps / rS;
+      ground.x = uRadius + terrainHeight(Ng) + paintHeightLod(Ng);
+      float fpG = atW ? fpW : sceneT * uPixelAngle;
+      float band = max(surfMaxDepth(), swashWidth(fpG) * 0.3);
+      if (ground.x > uSeaRadius - band && ground.x < uSeaRadius + uMetre * 1.5) {
+        // (pixels wider than the surf zone: the foam is a line a pixel or
+        // two wide whatever the slope; a nominal one spares two heights)
+        if (fpG < surfWidth(0.0)) ground.yzw = groundSlope(Ng, ground.x, fpG);
+        else ground.yzw = normalize(cross(Ng, abs(Ng.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))) * 0.03;
       }
+    }
+    // The water's edge: where the exact ground under the water point rises
+    // above the sea, land (the mesh dips under the sea there). Softened
+    // over a metre or two across the shore: the height field is float
+    // noise below that (blocks of ~2 m at planet scale), and the swash
+    // films the sand there anyway.
+    float edgeH = max(length(ground.yzw), 0.004) * max(uMetre * 1.5, atW ? fpW : sceneT * uPixelAngle);
+    float dry = ground.x - uSeaRadius;
+    if (ground.x >= 0.0 && abs(dry) < edgeH * 3.0) dry += shoreFray(atW ? Nw * uSeaRadius : Ps) * edgeH * 1.5;
+    dry = ground.x < 0.0 ? 0.0 : smoothstep(-edgeH, edgeH, dry);
+    // (from afar the mesh's error is sub-pixel: the water stays water)
+    if (front && tW >= nearT) dry = 0.0;
+    if (front || atS) {
+      // the light at the water point, or the mesh point (land only)
+      bool wet = front || (sea && dry < 1.0);
+      if (!wet) dry = 1.0;
+      vec3 Pl = wet ? ro + rd * tW : Ps;
+      vec3 Nl = normalize(Pl);
+      float muL = dot(Nl, uSunDir);
+      // (night side: no direct sun for clouds to shadow)
+      vec3 sunI = sunIrradiance(Pl) * (1.0 - (muL > -0.1 ? cloudShadow(Pl) : 0.0));
+      vec3 skyI = skyIrradiance(Pl, Nl);
+      vec3 c = vec3(0.0);
+      // water. (Mesh in front, true ground under water: the sea surface
+      // farther along the ray, over this seabed-shaded ground, the ground
+      // carried there along its slope.)
+      vec4 gw = front ? ground : vec4(ground.x + dot(ground.yzw, rd) * (tW - sceneT), ground.yzw);
+      if (wet && dry < 1.0) c = shadeOcean(ro, rd, tW, to.y, front ? sceneT : tW, front && bg, scene, gw, sunI, skyI);
+      if (dry > 0.0) {
+        // land: how far the mesh point lies across from this one
+        float cA = dot(rd, Nl);
+        float dH = !front ? 0.0 : bg || sceneT >= to.y ? 1e6 : (sceneT - tW) * sqrt(max(1.0 - cA * cA, 0.0));
+        float tL = wet ? tW : sceneT;
+        c = mix(c, waterlineLand(Pl, Nl, rd, dH, max(tL * uPixelAngle, 1e-5), scene, ground, sunI, skyI), dry);
+      }
+      col = c;
+      // (land only: no sea along the ray, tW is a placeholder)
+      surfT = front ? tW : dry >= 1.0 ? sceneT : mix(tW, sceneT, dry);
     }
   }
 
@@ -1212,7 +1594,11 @@ void main() {
   if (surfT > 1e19) bgT = sceneS.a;
   else bgT = 0.0;
 #else
-  if (surfT > 1e19) col = scene + (starField(rd) + sunDisc(rd)) * sceneS.a;
+  vec3 stars = vec3(0.0);
+  if (surfT > 1e19) {
+    col = scene + sunDisc(rd) * sceneS.a;
+    stars = starField(rd) * sceneS.a;
+  }
 #endif
 
   float clT = 1.0;
@@ -1236,6 +1622,9 @@ void main() {
     col = col * cl.a + cl.rgb;
     bgT *= cl.a;
     clT = cl.a;
+#ifndef PLANET_EMBED
+    stars *= cl.a;
+#endif
 
 #ifdef WEATHER_FX
     // weather: lightning on the ground and its channels (behind the clouds
@@ -1270,6 +1659,9 @@ void main() {
 #ifdef PLANET_EMBED
   embedOut(col, 1.0 - bgT * dot(T, vec3(1.0 / 3.0)), surfT, ro, rd);
   return;
+#else
+  // stars: drowned out by a daylight sky (the in-scattered light in front)
+  col += stars * T * exp(-dot(ins, vec3(0.2126, 0.7152, 0.0722)) * 300.0);
 #endif
   if (uHDROut > 0.5) { gl_FragColor = vec4(col, 1.0); return; }
   col = aces(col * uExposure * 0.85);
@@ -1526,6 +1918,22 @@ export class PlanetPasses {
       uWaterOn: { value: 0 },
     });
     this.cloudV2Mat.name = 'pp.clouds.v2';
+    // shore map (see SHORE_FRAGMENT): baked when the terrain shape changes
+    this.shoreRT = new THREE.WebGLCubeRenderTarget(SHORE_SIZE, {
+      type: THREE.HalfFloatType,
+      format: THREE.RedFormat,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: false,
+      generateMipmaps: false,
+    });
+    this.shoreMat = screenMaterial(SHORE_FRAGMENT, {
+      ...uniforms,
+      uFace: { value: 0 },
+      uFaceSize: { value: SHORE_SIZE },
+    });
+    this.shoreMat.name = 'pp.shore';
+    this.shoreKey = null;
     // two composite programs over one uniform set: planets / gas giants
     // (ocean, clouds, atmosphere) and stars (chromosphere, corona) — each
     // compiles faster than one shader holding both, and a planet never
@@ -1546,6 +1954,7 @@ export class PlanetPasses {
       uCloudOffset: { value: new THREE.Vector2(0, 0) },
       uCloudMax: { value: new THREE.Vector2(1, 1) },
       uLinearOut: { value: 0 },
+      uShoreMap: { value: this.shoreRT.texture },
     };
     // (+ the planet program with the weather effects compiled in, drawn only
     // on frames with lightning or rain at the camera)
@@ -1588,6 +1997,26 @@ export class PlanetPasses {
       if (composite.fragmentShader !== source) {
         composite.fragmentShader = source; composite.needsUpdate = true;
       }
+    }
+    // ... and so does the shore map
+    Object.assign(this.shoreMat.uniforms, material.uniforms);
+    const shore = SHORE_FRAGMENT
+      .replace('#define OCTAVES 4', `#define OCTAVES ${material.defines.OCTAVES}`)
+      .replace(NOISE_FUNCTIONS_GLSL, shaderProgram?.glsl ?? NOISE_FUNCTIONS_GLSL);
+    if (this.shoreMat.fragmentShader !== shore) {
+      this.shoreMat.fragmentShader = shore;
+      this.shoreMat.needsUpdate = true;
+      this.shoreKey = null;
+    }
+  }
+
+  /** Re-bake the shore map when the terrain shape (key) changed. */
+  updateShore(key) {
+    if (key === this.shoreKey) return;
+    this.shoreKey = key;
+    for (let face = 0; face < 6; face++) {
+      this.shoreMat.uniforms.uFace.value = face;
+      this.pipeline._blit(this.shoreMat, this.shoreRT, face);
     }
   }
 
@@ -1700,9 +2129,17 @@ export class PlanetPasses {
     // rather than let the crossfade fall behind
     if (this._weatherFace >= 0) {
       const late = wt - this._tB > WEATHER_STEP * 0.5;
-      do {
+      // paced: the next keyframe is only needed once the crossfade reaches
+      // B, so its faces are spread over the first ~60% of the current one
+      // instead of one every frame (a still weather clock bakes nothing)
+      const span = this._tB - this._tA;
+      const progress = span > 0 ? (this._shown - this._tA) / span : 1;
+      const due = Math.min(6, Math.ceil((progress * 1.7 + 0.1) * 6));
+      while (this._weatherFace < 6 && (late || this._weatherFace < due)) {
         this._bakeWeatherFace(this._wC, this._tC, this._weatherFace);
-      } while (++this._weatherFace < 6 && late);
+        this._weatherFace++;
+        if (!late && this._weatherFace >= due) break;
+      }
       if (this._weatherFace === 6) this._weatherFace = -1;
     }
     // reached B with the next keyframe ready: rotate
@@ -1720,12 +2157,12 @@ export class PlanetPasses {
 
   /** Screen-pass materials, for shader pre-compilation. */
   get materials() {
-    return [this.lutMat, this.weatherMat, this.cloudMat, this.cloudV2Mat, this.compositeMats.planet, this.compositeMats.weather,
+    return [this.lutMat, this.weatherMat, this.cloudMat, this.cloudV2Mat, this.shoreMat, this.compositeMats.planet, this.compositeMats.weather,
       this.compositeMats.star];
   }
 
   dispose() {
-    for (const rt of [this.lutRT, ...this.weatherRTs]) rt.dispose();
+    for (const rt of [this.lutRT, this.shoreRT, ...this.weatherRTs]) rt.dispose();
     for (const m of this.materials) m.dispose();
   }
 }
@@ -1805,6 +2242,12 @@ export class PlanetPipeline {
       uCamPos: { value: new THREE.Vector3() },
       uViewScale: { value: new THREE.Vector2(1, 1) },
       tDepth: { value: this.sceneRT.depthTexture },
+      // fine ocean ripples (see oceanNormal): their noise domain at the camera
+      uRippleCell: { value: Array.from({ length: RIPPLE_OCTAVES }, () => new THREE.Vector3()) },
+      uRippleFrac: { value: Array.from({ length: RIPPLE_OCTAVES }, () => new THREE.Vector3()) },
+      uRippleMap: { value: Array.from({ length: RIPPLE_OCTAVES }, () => new THREE.Matrix3()) },
+      uRippleWind: { value: new THREE.Vector3(1, 0, 0) },
+      uRippleUp: { value: new THREE.Vector3(0, 1, 0) },
     };
     this.embed = {
       uViewMat: { value: new THREE.Matrix4() },
@@ -2024,6 +2467,47 @@ export class PlanetPipeline {
     return false;
   }
 
+  // The ripple octaves' noise-space point under the camera, in double
+  // precision, split into a lattice cell (wrapped every 4096 cells, as the
+  // shader's hash) and its fraction; the shader adds the camera-relative
+  // part (exact at any planet size). Mirrors oceanNormal's octave loop:
+  // q = f' R_k (P - wind * travel + N * lift) + offset_k, skewed onto the
+// simplex lattice (u = q + (qx + qy + qz) / 3). f' = f * RIPPLE_FREQ: the
+// simplex lattice is finer than the cubic one for the same feature size.
+  _updateRipples(u) {
+    const v = this.view;
+    const c = v.uCamPos.value;
+    const N = v.uRippleUp.value.copy(c).normalize();
+    // the shader's windDir at the camera
+    const w = v.uRippleWind.value.set(0, 1, 0).cross(N).add(_rX.set(1e-4, 0, 0)).normalize();
+    const t = u.uTime.value * u.uWaveSpeed.value;
+    const ws = Math.max(u.uWaveSize.value, 0.01);
+    let wl = ws * 0.53 ** 6;
+    for (let k = 0; k < RIPPLE_OCTAVES; k++) {
+      const f = 1 / wl;
+      const travel = Math.sqrt(wl) * t * 0.9;
+      const lift = t * 0.22 * Math.sqrt(ws * wl);
+      const x = c.x - w.x * travel + N.x * lift;
+      const y = c.y - w.y * travel + N.y * lift;
+      const z = c.z - w.z * travel + N.z * lift;
+      const R = RIPPLE_ROT[k].elements;   // column-major
+      const o = (k + 6) * 1.618;
+      const cell = v.uRippleCell.value[k];
+      const frac = v.uRippleFrac.value[k];
+      const fs = f * RIPPLE_FREQ;
+      const q = [0, 1, 2].map((i) => fs * (R[i] * x + R[i + 3] * y + R[i + 6] * z) + o * (i + 1.37));
+      const skew = (q[0] + q[1] + q[2]) / 3;
+      for (let i = 0; i < 3; i++) {
+        const u = q[i] + skew;
+        const fl = Math.floor(u);
+        frac.setComponent(i, u - fl);
+        cell.setComponent(i, ((fl % 4096) + 4096) % 4096);
+      }
+      v.uRippleMap.value[k].copy(RIPPLE_ROT[k]).multiplyScalar(fs);
+      wl *= 0.53;
+    }
+  }
+
   /** Bind the (baked) V2 volumes to a planet's uniforms. */
   bindNoiseV2(u) {
     u.uNoiseV2.value = this.noiseV2RT.texture;
@@ -2058,6 +2542,7 @@ export class PlanetPipeline {
       passes.lutDirty = false;
     }
     const v2 = opts.cloudModel === 'v2';
+    if (planet && opts.water) passes.updateShore(opts.terrainKey ?? '');
     if (planet) {
       if (clouds || u.uCloudShadowStr.value > 0) {
         if (!this._noiseBaked) this._bakeNoise();
@@ -2075,6 +2560,7 @@ export class PlanetPipeline {
     this.view.uInvProj.value.copy(camera.projectionMatrixInverse);
     this.view.uCamWorld.value.copy(camera.matrixWorld);
     this.view.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+    if (planet && opts.water) this._updateRipples(u);
     const fovRad = THREE.MathUtils.degToRad(camera.fov);
     const composite = passes.compositeFor(mode, planet && clouds && !!opts.weatherFx);
     passes.compositeUniforms.uPixelAngle.value = (2 * Math.tan(fovRad / 2)) / (camera.zoom * this.height);

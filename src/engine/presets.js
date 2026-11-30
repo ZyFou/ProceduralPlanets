@@ -95,6 +95,7 @@ export const DEFAULT_PARAMS = {
   craters: 0.0,
   craterScale: 6.0,
   continents: 0.75,
+  erosion: 0.5,            // drainage network cut into slopes (branching gullies), seen up close (0 = off)
 
   // lighting / camera
   sunAzimuth: 100,         // degrees (3/4 light from the default camera)
@@ -114,22 +115,42 @@ export const DEFAULT_PARAMS = {
   biomeAmount: 1.0,        // 0 = plain altitude ramp, 1 = full biome map
   tempBias: 0.0,           // -1 frozen .. +1 scorching
   moistureScale: 2.0,      // frequency of the moisture field
-  bioTundra:  [0.500, 0.480, 0.410],
-  bioSteppe:  [0.530, 0.510, 0.350],
+  bioTundra:  [0.420, 0.400, 0.320],
+  bioSteppe:  [0.480, 0.460, 0.300],
   bioTaiga:   [0.150, 0.220, 0.140],
-  bioShrub:   [0.560, 0.500, 0.340],
+  bioShrub:   [0.500, 0.440, 0.300],
   bioDesert:  [0.820, 0.680, 0.480],
-  bioSavanna: [0.560, 0.500, 0.280],
+  bioSavanna: [0.550, 0.480, 0.280],
   bioJungle:  [0.090, 0.190, 0.070],
+  biomeVariety: 1.0,       // regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off)
+  bioRainforest: [0.080, 0.170, 0.100],   // temperate rainforest (cool, very wet)
+  bioRockDesert: [0.660, 0.420, 0.270],   // red rock / gravel desert (hot, dry uplands)
+  bioSaltFlat:   [0.860, 0.840, 0.800],   // salt pans (driest interior lowlands)
+  bioWetland:    [0.220, 0.280, 0.160],   // marshes (wet, flat lowlands by the sea)
+  bioAlpine:     [0.460, 0.500, 0.300],   // alpine meadows (above the tree line)
 
   colDeep:    [0.020, 0.075, 0.170],   // deep-water body colour (scattering)
   colShallow: [0.300, 0.740, 0.740],   // tint after one clarity depth of water
   colSand:    [0.780, 0.710, 0.560],
-  colGrass:   [0.330, 0.400, 0.190],
+  colGrass:   [0.300, 0.380, 0.170],
   colForest:  [0.150, 0.240, 0.110],
   colRock:    [0.420, 0.380, 0.340],
   colSnow:    [0.930, 0.950, 0.970],
   colFoam:    [0.920, 0.950, 0.960],
+
+  // trees (GPU-placed from the terrain's own height and climate: full trees
+  // near the camera, impostors farther, thinning with distance)
+  treesEnabled: true,
+  treeDensity: 0.9,        // forest cover where the climate allows trees (0 = none, 1 = closed canopy)
+  treeHeight: 22,          // mean tree height, metres (see unitScale)
+  treeDistance: 4000,      // how far trees are drawn, metres
+  treeWind: 1.0,           // sway in the wind
+  colTreeLeaf:     [0.330, 0.470, 0.170],   // broadleaf foliage
+  colTreeTropical: [0.250, 0.450, 0.130],   // tropical hardwood foliage
+  colTreeConifer:  [0.190, 0.320, 0.160],   // conifer needles
+  colTreePalm:     [0.440, 0.540, 0.210],   // palm fronds
+  colTreeBark:     [0.420, 0.350, 0.280],
+  unitScale: 100,          // metres per world unit: sizes the trees and the surface walk
 
   // water
   waterEnabled: true,
@@ -139,7 +160,7 @@ export const DEFAULT_PARAMS = {
   waveHeight: 0.8,         // wave steepness / roughness
   waveSpeed: 1.0,
   waterSpec: 1.0,          // sun glint strength
-  foamWidth: 0.25,         // shore foam band (depth-based)
+  foamWidth: 0.25,         // width of the swash line, surf zone and wet sand along the coasts
   foamAmount: 1.0,
   whitecaps: 0.3,
   waterEmissive: 0.0,      // 1 = molten (lava seas)
@@ -191,7 +212,7 @@ export const DEFAULT_PARAMS = {
   renderResolution: 1.0,   // PlanetViewer render scale per axis (0.25–1); 1 = native resolution
   upscaler: 'bilinear',    // PlanetViewer reconstruction: 'bilinear' or 'spatial' (clamped bicubic)
   chunkRes: 32,            // grid quads per chunk side (rebuild)
-  maxDepth: 5,             // quadtree depth (rebuild)
+  maxDepth: 7,             // quadtree depth (rebuild): detail of the ground up close
   splitFactor: 2.4,        // LOD split distance, in node sizes
   analyticTerrainDepth: false, // correct triangulated depth for shallow physical relief; requires fragment depth support
   wireframe: false,
@@ -214,6 +235,8 @@ export const PLANET_PRESETS = {
       bioShrub: [0.700, 0.540, 0.360], bioSavanna: [0.720, 0.580, 0.360],
       bioJungle: [0.420, 0.400, 0.230], bioDesert: [0.860, 0.660, 0.440],
       bioSteppe: [0.680, 0.580, 0.420], bioTundra: [0.700, 0.640, 0.540],
+      bioRainforest: [0.300, 0.320, 0.180], bioRockDesert: [0.720, 0.420, 0.240],
+      bioSaltFlat: [0.920, 0.880, 0.800], bioWetland: [0.400, 0.400, 0.240], bioAlpine: [0.620, 0.540, 0.380],
       colDeep: [0.030, 0.140, 0.220], colShallow: [0.420, 0.860, 0.780],
       colSand: [0.880, 0.720, 0.520], colGrass: [0.620, 0.500, 0.320],
       colForest: [0.420, 0.360, 0.220], colRock: [0.560, 0.380, 0.260],
@@ -228,6 +251,8 @@ export const PLANET_PRESETS = {
       seaLevel: 0.38, snowLine: 0.18, polarCaps: 1.0, tempBias: -0.8,
       bioTundra: [0.720, 0.740, 0.740], bioSteppe: [0.580, 0.600, 0.560],
       bioTaiga: [0.260, 0.320, 0.290],
+      bioRainforest: [0.220, 0.280, 0.260], bioRockDesert: [0.550, 0.520, 0.500],
+      bioSaltFlat: [0.850, 0.880, 0.900], bioWetland: [0.400, 0.440, 0.420], bioAlpine: [0.600, 0.620, 0.580],
       colDeep: [0.020, 0.070, 0.140], colShallow: [0.300, 0.700, 0.780],
       colSand: [0.600, 0.620, 0.620], colGrass: [0.520, 0.560, 0.540],
       colForest: [0.300, 0.360, 0.340], colRock: [0.400, 0.420, 0.440],
@@ -239,8 +264,9 @@ export const PLANET_PRESETS = {
   moon: {
     label: 'Moon',
     patch: {
+      treesEnabled: false,
       waterEnabled: false, cloudsEnabled: false, atmoEnabled: false,
-      craters: 0.9, craterScale: 7.0, ridge: 0.25, continents: 0.2,
+      craters: 0.9, craterScale: 7.0, ridge: 0.25, continents: 0.2, erosion: 0.0,
       heightScale: 60, seaLevel: 0.0, polarCaps: 0.0, snowLine: 1.2,
       biomeAmount: 0.0, cloudShadowStrength: 0.0, ambient: 0.05,
       colSand: [0.560, 0.550, 0.530], colGrass: [0.500, 0.490, 0.480],
@@ -252,6 +278,7 @@ export const PLANET_PRESETS = {
   lava: {
     label: 'Lava',
     patch: {
+      treesEnabled: false,
       seaLevel: 0.36, cloudsEnabled: false, cloudShadowStrength: 0.0,
       waterEmissive: 1.0, waterClarity: 0.01, waveSize: 14, waveHeight: 0.35,
       waveSpeed: 0.2, waterSpec: 0.3, foamWidth: 0.35, foamAmount: 1.0, whitecaps: 0.9,
@@ -279,6 +306,7 @@ export const PLANET_PRESETS = {
   mars: {
     label: 'Mars',
     patch: {
+      treesEnabled: false,
       waterEnabled: false, cloudsEnabled: false, cloudShadowStrength: 0.0,
       atmoStrength: 0.35, atmoColor: [0.95, 0.80, 0.70], atmoHaze: 1.0,
       seaLevel: 0.0, craters: 0.45, craterScale: 9.0, ridge: 0.8,
@@ -297,6 +325,8 @@ export const PLANET_PRESETS = {
       waveSize: 3, waveHeight: 0.4, waveSpeed: 0.4, foamWidth: 0.12, whitecaps: 0.0,
       bioJungle: [0.100, 0.200, 0.080], bioSavanna: [0.360, 0.420, 0.200],
       bioDesert: [0.520, 0.500, 0.320], bioShrub: [0.420, 0.440, 0.250],
+      bioRainforest: [0.080, 0.160, 0.070], bioRockDesert: [0.500, 0.460, 0.300],
+      bioSaltFlat: [0.700, 0.700, 0.620], bioWetland: [0.200, 0.260, 0.120], bioAlpine: [0.400, 0.460, 0.240],
       colDeep: [0.050, 0.080, 0.040], colShallow: [0.520, 0.600, 0.340],
       colFoam: [0.760, 0.800, 0.640], colSand: [0.460, 0.440, 0.300],
       colGrass: [0.260, 0.340, 0.150], colForest: [0.120, 0.200, 0.090],
@@ -311,11 +341,15 @@ export const PLANET_PRESETS = {
   alien: {
     label: 'Alien',
     patch: {
+      colTreeLeaf: [0.300, 0.140, 0.380], colTreeTropical: [0.200, 0.300, 0.420],
+      colTreeConifer: [0.120, 0.260, 0.300], colTreePalm: [0.450, 0.300, 0.500], colTreeBark: [0.250, 0.220, 0.300],
       tempBias: 0.2, moistureScale: 3.0, snowLine: 0.8,
       bioTundra: [0.560, 0.620, 0.600], bioSteppe: [0.460, 0.560, 0.520],
       bioTaiga: [0.200, 0.330, 0.400], bioShrub: [0.580, 0.500, 0.520],
       bioDesert: [0.780, 0.700, 0.560], bioSavanna: [0.520, 0.440, 0.500],
       bioJungle: [0.260, 0.100, 0.300],
+      bioRainforest: [0.180, 0.100, 0.260], bioRockDesert: [0.620, 0.500, 0.620],
+      bioSaltFlat: [0.900, 0.960, 0.940], bioWetland: [0.300, 0.400, 0.420], bioAlpine: [0.500, 0.620, 0.580],
       colDeep: [0.120, 0.020, 0.180], colShallow: [0.700, 0.420, 0.880],
       colFoam: [0.950, 0.880, 1.000], colSand: [0.760, 0.720, 0.600],
       colGrass: [0.420, 0.300, 0.440], colForest: [0.220, 0.120, 0.280],
@@ -328,6 +362,7 @@ export const PLANET_PRESETS = {
   ashen: {
     label: 'Ashen',
     patch: {
+      treesEnabled: false,
       seaLevel: 0.24, waterEmissive: 1.0, waterClarity: 0.01, waveSize: 10,
       waveHeight: 0.3, waveSpeed: 0.15, waterSpec: 0.2, foamWidth: 0.4, whitecaps: 0.8,
       biomeAmount: 0.0, ridge: 1.0, mountainScale: 3.2, polarCaps: 0.0,
@@ -347,10 +382,14 @@ export const PLANET_PRESETS = {
   candy: {
     label: 'Candy',
     patch: {
+      colTreeLeaf: [0.950, 0.550, 0.750], colTreeTropical: [0.550, 0.900, 0.700],
+      colTreeConifer: [0.450, 0.700, 0.900], colTreePalm: [0.950, 0.850, 0.450], colTreeBark: [0.700, 0.500, 0.450],
       bioTundra: [0.850, 0.800, 0.950], bioSteppe: [0.650, 0.850, 0.800],
       bioTaiga: [0.450, 0.700, 0.850], bioShrub: [0.950, 0.750, 0.600],
       bioDesert: [1.000, 0.800, 0.650], bioSavanna: [0.800, 0.900, 0.550],
       bioJungle: [0.300, 0.700, 0.550],
+      bioRainforest: [0.250, 0.550, 0.600], bioRockDesert: [1.000, 0.650, 0.700],
+      bioSaltFlat: [1.000, 0.970, 1.000], bioWetland: [0.450, 0.750, 0.750], bioAlpine: [0.750, 0.950, 0.750],
       colDeep: [0.300, 0.080, 0.360], colShallow: [0.950, 0.550, 0.850],
       colSand: [1.000, 0.850, 0.900], colGrass: [0.480, 0.850, 0.700],
       colForest: [0.250, 0.650, 0.600], colRock: [0.700, 0.550, 0.850],

@@ -42,6 +42,9 @@ export class Explorer {
           // keep ocean clarity shallow and ripples below kilometre scales.
           waterClarity: 0.005, waveSize: 0.01,
           analyticTerrainDepth: true,
+          // metres per local unit (radius 2000 local = body.radius km): trees
+          // and the surface walk at their real size
+          unitScale: body.radius / 2,
           ...body.params,
           // A static world-space direction works even when the star isn't resident.
           lightSource: new THREE.Vector3(...Object.values(relative(system.star.position, body.position))).normalize(),

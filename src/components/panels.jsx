@@ -29,6 +29,7 @@ export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural
         <Slider param="radius" label={translate("Radius")} value={p.radius} min={600} max={6000} step={50} digits={0} onChange={(v) => onParam('radius', v)} />
         <Slider param="heightScale" label={translate("Height scale")} value={p.heightScale} min={20} max={400} step={5} digits={0} onChange={(v) => onParam('heightScale', v)} />
         <Slider param="seaLevel" label={translate("Sea level")} value={p.seaLevel} min={0} max={0.9} step={0.01} onChange={(v) => onParam('seaLevel', v)} />
+        <Slider param="unitScale" label={translate("World scale")} value={p.unitScale} min={10} max={1000} step={10} digits={0} onChange={(v) => onParam('unitScale', v)} title={translate("Metres per world unit: sizes the trees, the surf and the surface walk")} />
       </Section>
       {terrain.mode !== 'nodes' && <><Section title={translate("Noise")}>
         <Slider param="noiseScale" label={translate("Scale")} value={p.noiseScale} min={0.5} max={8} step={0.1} digits={1} onChange={(v) => onParam('noiseScale', v)} />
@@ -43,6 +44,7 @@ export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural
         <Slider param="mountainScale" label={translate("Ridge scale")} value={p.mountainScale} min={1} max={6} step={0.1} digits={1} onChange={(v) => onParam('mountainScale', v)} />
         <Slider param="craters" label={translate("Craters")} value={p.craters} min={0} max={1} step={0.05} onChange={(v) => onParam('craters', v)} />
         <Slider param="craterScale" label={translate("Crater scale")} value={p.craterScale} min={2} max={16} step={0.5} digits={1} onChange={(v) => onParam('craterScale', v)} />
+        <Slider param="erosion" label={translate("Erosion")} value={p.erosion} min={0} max={1} step={0.05} onChange={(v) => onParam('erosion', v)} title={translate("Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail")} />
       </Section>
       </>}
     </>
@@ -57,6 +59,7 @@ export function BiomesPanel({ params: p, onParam }) {
         <Slider param="biomeAmount" label={translate("Biome amount")} value={p.biomeAmount} min={0} max={1} step={0.05} onChange={(v) => onParam('biomeAmount', v)} title={translate("0 = plain altitude bands, 1 = full temperature/moisture biome map")} />
         <Slider param="tempBias" label={translate("Temperature")} value={p.tempBias} min={-1} max={1} step={0.05} onChange={(v) => onParam('tempBias', v)} title={translate("Shifts the whole planet colder or hotter")} />
         <Slider param="moistureScale" label={translate("Moisture scale")} value={p.moistureScale} min={0.5} max={5} step={0.1} digits={1} onChange={(v) => onParam('moistureScale', v)} title={translate("Frequency of the wet/dry regions")} />
+        <Slider param="biomeVariety" label={translate("Regional biomes")} value={p.biomeVariety} min={0} max={1} step={0.05} onChange={(v) => onParam('biomeVariety', v)} title={translate("Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows")} />
       </Section>
       <Section title={translate("Cold biomes")}>
         <ColorRow param="bioTundra" label={translate("Tundra (dry)")} value={p.bioTundra} onChange={(v) => onParam('bioTundra', v)} />
@@ -72,6 +75,25 @@ export function BiomesPanel({ params: p, onParam }) {
         <ColorRow param="bioDesert" label={translate("Desert (dry)")} value={p.bioDesert} onChange={(v) => onParam('bioDesert', v)} />
         <ColorRow param="bioSavanna" label={translate("Savanna (mid)")} value={p.bioSavanna} onChange={(v) => onParam('bioSavanna', v)} />
         <ColorRow param="bioJungle" label={translate("Jungle (wet)")} value={p.bioJungle} onChange={(v) => onParam('bioJungle', v)} />
+      </Section>
+      <Section title={translate("Regional biomes")}>
+        <ColorRow param="bioRainforest" label={translate("Temperate rainforest")} value={p.bioRainforest} onChange={(v) => onParam('bioRainforest', v)} />
+        <ColorRow param="bioRockDesert" label={translate("Red rock desert")} value={p.bioRockDesert} onChange={(v) => onParam('bioRockDesert', v)} />
+        <ColorRow param="bioSaltFlat" label={translate("Salt pans")} value={p.bioSaltFlat} onChange={(v) => onParam('bioSaltFlat', v)} />
+        <ColorRow param="bioWetland" label={translate("Wetlands")} value={p.bioWetland} onChange={(v) => onParam('bioWetland', v)} />
+        <ColorRow param="bioAlpine" label={translate("Alpine meadows")} value={p.bioAlpine} onChange={(v) => onParam('bioAlpine', v)} />
+      </Section>
+      <Section title={translate("Trees")}>
+        <Toggle param="treesEnabled" label={translate("Enabled")} value={p.treesEnabled} onChange={(v) => onParam('treesEnabled', v)} />
+        <Slider param="treeDensity" label={translate("Density")} value={p.treeDensity} min={0} max={1} step={0.05} onChange={(v) => onParam('treeDensity', v)} title={translate("Forest cover where the climate allows trees (1 = closed canopy)")} />
+        <Slider param="treeHeight" label={translate("Tree height")} value={p.treeHeight} min={4} max={60} step={1} digits={0} onChange={(v) => onParam('treeHeight', v)} title={translate("Mean tree height in metres (see World scale)")} />
+        <Slider param="treeDistance" label={translate("Draw distance")} value={p.treeDistance} min={500} max={12000} step={250} digits={0} onChange={(v) => onParam('treeDistance', v)} title={translate("How far trees are drawn, in metres; they thin out with distance")} />
+        <Slider param="treeWind" label={translate("Wind")} value={p.treeWind} min={0} max={3} step={0.1} digits={1} onChange={(v) => onParam('treeWind', v)} title={translate("Sway of the crowns and leaves")} />
+        <ColorRow param="colTreeLeaf" label={translate("Broadleaf")} value={p.colTreeLeaf} onChange={(v) => onParam('colTreeLeaf', v)} />
+        <ColorRow param="colTreeTropical" label={translate("Tropical")} value={p.colTreeTropical} onChange={(v) => onParam('colTreeTropical', v)} />
+        <ColorRow param="colTreeConifer" label={translate("Conifer")} value={p.colTreeConifer} onChange={(v) => onParam('colTreeConifer', v)} />
+        <ColorRow param="colTreePalm" label={translate("Palm")} value={p.colTreePalm} onChange={(v) => onParam('colTreePalm', v)} />
+        <ColorRow param="colTreeBark" label={translate("Bark")} value={p.colTreeBark} onChange={(v) => onParam('colTreeBark', v)} />
       </Section>
     </>
   );
@@ -141,7 +163,7 @@ export function WaterPanel({ params: p, onParam }) {
         <Slider param="waveSpeed" label={translate("Wave speed")} value={p.waveSpeed} min={0} max={3} step={0.05} onChange={(v) => onParam('waveSpeed', v)} />
       </Section>
       <Section title={translate("Foam")}>
-        <Slider param="foamWidth" label={translate("Shore width")} value={p.foamWidth} min={0} max={1} step={0.01} onChange={(v) => onParam('foamWidth', v)} title={translate("Surf band along the coasts (depth based)")} />
+        <Slider param="foamWidth" label={translate("Shore width")} value={p.foamWidth} min={0} max={1} step={0.01} onChange={(v) => onParam('foamWidth', v)} title={translate("Width of the swash line, surf zone and wet sand along the coasts")} />
         <Slider param="foamAmount" label={translate("Amount")} value={p.foamAmount} min={0} max={2} step={0.05} onChange={(v) => onParam('foamAmount', v)} />
         <Slider param="whitecaps" label={translate("Whitecaps")} value={p.whitecaps} min={0} max={1} step={0.05} onChange={(v) => onParam('whitecaps', v)} title={translate("Breaking crests in windy open water")} />
         <ColorRow param="colFoam" label={translate("Foam")} value={p.colFoam} onChange={(v) => onParam('colFoam', v)} />
@@ -619,7 +641,7 @@ export function PerformancePanel({ params: p, onParam }) {
       {p.mode === 'planet' && (
         <>
           <Section title="LOD">
-            <Slider param="maxDepth" label={translate("Max depth")} value={p.maxDepth} min={2} max={7} step={1} digits={0} onChange={(v) => onParam('maxDepth', v)} title={translate("Quadtree subdivision limit (rebuild)")} />
+            <Slider param="maxDepth" label={translate("Max depth")} value={p.maxDepth} min={2} max={11} step={1} digits={0} onChange={(v) => onParam('maxDepth', v)} title={translate("Quadtree subdivision limit (rebuild)")} />
             <Slider param="splitFactor" label={translate("Split factor")} value={p.splitFactor} min={1.2} max={4} step={0.1} digits={1} onChange={(v) => onParam('splitFactor', v)} title={translate("Higher = subdivide sooner (more detail, more chunks)")} />
             <Slider param="chunkRes" label={translate("Chunk res")} value={p.chunkRes} min={8} max={64} step={8} digits={0} onChange={(v) => onParam('chunkRes', v)} title={translate("Grid quads per chunk side (rebuild)")} />
           </Section>

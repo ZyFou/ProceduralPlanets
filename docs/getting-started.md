@@ -124,6 +124,58 @@ V2 bakes two small 3D noise volumes (about 19 MB of GPU memory, shared by
 every V2 planet) on first use, and its cloud pass costs roughly 1.3 to 3 times
 the classic one at the same `cloudQuality`.
 
+### Erosion and Earth-like biomes
+
+`erosion` cuts a drainage network into the slopes: channels that run
+downhill, more and deeper on steeper ground, with smaller gullies branching
+off and feeding the larger ones; the channels are darker and moister than
+the worn ribs between them. It changes the shading only (normals and
+albedo), appears as the camera gets closer and leaves flat ground alone, so
+its cost stays small. `erosion: 0` turns it off.
+
+The mountain ranges are ridged only at their broad scales (main crests and
+spurs, slightly rounded) and rough at the fine ones, and follow only part of
+the continents' domain warp: no crescent creases or long parallel streaks up
+close. Bare rock gets creased crags.
+
+`biomeVariety` adds Earth's regional biomes on top of the temperature x
+moisture grid: temperate rainforest (cool, very wet), red rock desert (hot,
+dry uplands), salt pans (the driest, flattest interior lowlands), wetlands
+(wet, flat ground by the sea) and alpine meadows (above the tree line).
+Their colours are `bioRainforest`, `bioRockDesert`, `bioSaltFlat`,
+`bioWetland` and `bioAlpine`; the stylized presets set their own.
+
+```js
+planet.set({ erosion: 0.7, biomeVariety: 1 });
+```
+
+### Trees and scale
+
+Terrestrial planets grow forests where their climate allows: broadleaf
+trees in temperate regions, tropical hardwoods where it is hot and wet,
+conifers in the cold and up toward the tree line, palms along warm coasts.
+Trees are placed on the GPU from the terrain's own height and climate, so
+they follow every terrain edit, node graph and painted height. Full trees
+are drawn near the camera; farther out they become impostors (baked
+pictures of the same trees from 64 directions) that thin out with distance,
+and the ground under the forest takes the canopy's colour so the forest
+carries on to the horizon. Impostors are drawn at their baked depth, so
+neighbouring crowns intersect like volumes, and the trees cast sun shadows
+(two shadow maps around the camera) on the ground and on each other. Only the tiles in view are drawn, and a still
+camera costs almost nothing on the CPU.
+
+```js
+planet.set({ treeDensity: 1, treeHeight: 25, treeDistance: 6000 });
+planet.set({ treesEnabled: false });   // bare planet
+```
+
+`unitScale` is the size of a world unit in metres (100 by default: a
+planet of radius 2000 units is 200 km in radius with 8 km of relief). It sizes the trees
+(`treeHeight` and `treeDistance` are in metres), the surf and caustics in
+shallow water and the surface walk, which stands at eye height (1.7 m) and
+walks at 6 m/s. The foliage colours are `colTreeLeaf`, `colTreeTropical`,
+`colTreeConifer`, `colTreePalm` and `colTreeBark`.
+
 ## Lighting
 
 A planet is lit by one sun. Set its direction with `lightSource`:
