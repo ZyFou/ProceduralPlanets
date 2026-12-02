@@ -534,30 +534,30 @@ export default function Landing({
                 </MatrixButton>
               </section>
             )}
-          </div>
 
-          <footer className="lp-footer">
-            <div className="lp-footer-main">
-              <div className="lp-footer-identity">
-                <button type="button" className="lp-footer-brand" onClick={goHome} title={translate("Return to home")}>
-                  <Logo size={20} /><strong>{APP_NAME}</strong>
-                </button>
-                <span>© {new Date().getFullYear()} {translate("Open source software.")}</span>
+            <footer className="lp-footer">
+              <div className="lp-footer-main">
+                <div className="lp-footer-identity">
+                  <button type="button" className="lp-footer-brand" onClick={goHome} title={translate("Return to home")}>
+                    <Logo size={20} /><strong>{APP_NAME}</strong>
+                  </button>
+                  <span>© {new Date().getFullYear()} {translate("Open source software.")}</span>
+                </div>
+                <div className="lp-footer-socials">
+                  <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open GitHub repository")} title="GitHub"><Github size={16} aria-hidden="true" /></a>
+                  <a href={AUTHOR_PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open portfolio")} title={translate("Open portfolio")}><Globe2 size={16} aria-hidden="true" /></a>
+                  <a href={`mailto:${AUTHOR_EMAIL}`} aria-label={translate("Email {0}", { 0: AUTHOR_EMAIL })} title={translate("Email")}><Mail size={16} aria-hidden="true" /></a>
+                </div>
               </div>
-              <div className="lp-footer-socials">
-                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open GitHub repository")} title="GitHub"><Github size={16} aria-hidden="true" /></a>
-                <a href={AUTHOR_PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open portfolio")} title={translate("Open portfolio")}><Globe2 size={16} aria-hidden="true" /></a>
-                <a href={`mailto:${AUTHOR_EMAIL}`} aria-label={translate("Email {0}", { 0: AUTHOR_EMAIL })} title={translate("Email")}><Mail size={16} aria-hidden="true" /></a>
-              </div>
-            </div>
-            <nav className="lp-footer-links" aria-label={translate("Footer navigation")}>
-              <button type="button" onClick={() => showView('docs')}>{translate("Docs")}</button>
-              <button type="button" onClick={() => showView('addons')}>{translate("Addons")}</button>
-              <a href="https://www.npmjs.com/package/procedural-planets" target="_blank" rel="noopener noreferrer">{translate("Package")}</a>
-              <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">{translate("Source")} <ExternalLink size={12} aria-hidden="true" /></a>
-              <button type="button" onClick={() => showView('confidentiality')}>{translate("Confidentiality")}</button>
-            </nav>
-          </footer>
+              <nav className="lp-footer-links" aria-label={translate("Footer navigation")}>
+                <button type="button" onClick={() => showView('docs')}>{translate("Docs")}</button>
+                <button type="button" onClick={() => showView('addons')}>{translate("Addons")}</button>
+                <a href="https://www.npmjs.com/package/procedural-planets" target="_blank" rel="noopener noreferrer">{translate("Package")}</a>
+                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">{translate("Source")} <ExternalLink size={12} aria-hidden="true" /></a>
+                <button type="button" onClick={() => showView('confidentiality')}>{translate("Confidentiality")}</button>
+              </nav>
+            </footer>
+          </div>
         </main>
       </div>
 
