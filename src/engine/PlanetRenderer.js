@@ -3,6 +3,10 @@ import { PlanetPipeline, setEmbedBlending, EMBED_GLSL, TONEMAP_GLSL } from './Pl
 import { ProgramWarmer } from './ProgramWarmer.js';
 import { ImpostorAtlas, impostorFragment } from './Impostors.js';
 import { fitPlanetCamera } from './planetCamera.js';
+import { forestInReach } from './forest/forestUniforms.js';
+
+// the trees addon is fetched within this many tree draw distances of the ground
+const FOREST_PRELOAD = 4;
 
 // ============================================================================
 // PlanetRenderer — draws Planet objects with an existing THREE.WebGLRenderer.
@@ -392,11 +396,16 @@ export class PlanetRenderer {
   }
 
   // Trees: placed and culled for this camera; their programs compile in the
-  // background (no trees until they are ready, never a stall)
+  // background (no trees until they are ready, never a stall). The forest
+  // comes with the "trees" addon, fetched when the camera first nears a
+  // planet with trees (FOREST_PRELOAD x the draw distance: it is ready by the
+  // time the first trees would show).
   _updateForest(planet, camLocal, camera, frame) {
-    const forest = planet.forest;
+    let forest = planet.forest;
+    const wanted = frame.mode === 'planet' && planet._forestConfig?.enabled;
+    if (!forest && wanted && forestInReach(planet.uniforms, camLocal, FOREST_PRELOAD)) forest = planet._ensureForest();
     if (!forest) return;
-    if (frame.mode !== 'planet' || !forest.config.enabled) { forest.group.visible = false; return; }
+    if (!wanted || !forest.config.enabled) { forest.group.visible = false; return; }
     forest.setTerrain(planet.world.templateMaterials[0], planet._terrainProgram);
     const ready = this.warmer.ensure(forest.materials.map((material) => ({ material, offscreen: true }))).ready;
     const key = `${frame.terrainKey}|${planet.paintLayers.texture?.version ?? 0}`;

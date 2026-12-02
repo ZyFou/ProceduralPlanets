@@ -7,7 +7,7 @@ import {
 import { seedToOffset } from './presets.js';
 import { createWeatherUniforms } from './weather.js';
 import { createCloudV2Uniforms } from './cloudsV2.js';
-import { createForestUniforms } from './forest/PlanetForest.js';
+import { createForestUniforms } from './forest/forestUniforms.js';
 import { TREE_UNIFORMS_GLSL, TREE_COVER_GLSL, TREE_SHADOW_GLSL } from './forest/forestGLSL.js';
 
 // ============================================================================

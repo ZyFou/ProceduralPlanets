@@ -476,6 +476,21 @@ function leafTone(rand) {
 
 /** The 2 x 2 leaf atlas (see CELL) as a mipmapped RGBA texture. */
 export function buildLeafTexture(size = 1024) {
+  const steps = leafAtlasSteps(size);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+
+/**
+ * The same atlas, drawn in slices with `pause()` awaited between them (the
+ * trees addon prepares it without freezing a frame for its ~0.3 s).
+ */
+export async function buildLeafTextureAsync(size = 1024, pause = () => new Promise((r) => setTimeout(r, 0))) {
+  const steps = leafAtlasSteps(size);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; await pause(); }
+}
+
+// the atlas drawing, yielding between slices of roughly equal cost
+function* leafAtlasSteps(size) {
   const r = makeRaster(size);
   const half = size / 2;
   const rand = rng(97);
@@ -484,6 +499,7 @@ export function buildLeafTexture(size = 1024) {
   {
     const ox = 0, oy = half;
     for (let s = 0; s < 7; s++) {
+      if (s % 3 === 2) yield;
       const cx = ox + half * (0.2 + rand() * 0.6), cy = oy + half * (0.2 + rand() * 0.6);
       const ang = rand() * Math.PI * 2;
       const L = half * 0.32;
@@ -503,6 +519,7 @@ export function buildLeafTexture(size = 1024) {
       drawLeaf(r, ox + half * (0.1 + rand() * 0.8), oy + half * (0.1 + rand() * 0.8), len, len * 0.5, rand() * 6.28, leafTone(rand));
     }
   }
+  yield;
   // tropical (top-right): large glossy elongated leaves
   {
     const ox = half, oy = half;
@@ -514,6 +531,7 @@ export function buildLeafTexture(size = 1024) {
       drawLeaf(r, cx + Math.cos(ang) * len * 0.2, cy + Math.sin(ang) * len * 0.2, len, len * 0.36, ang, leafTone(rand));
     }
   }
+  yield;
   // conifer (bottom-left): ONE bough spray filling the cell (a card is one
   // spray): a twig along u, side twigs angled forward, all furred with
   // needles pointing toward the tip; the spray tapers to its tip
@@ -531,7 +549,9 @@ export function buildLeafTexture(size = 1024) {
         twigs.push([bx, cy, bx + Math.cos(a) * reach, cy + Math.sin(a) * reach]);
       }
     }
-    for (const [ax, ay, bx, by] of twigs) {
+    for (let w = 0; w < twigs.length; w++) {
+      if (w % 4 === 3) yield;
+      const [ax, ay, bx, by] = twigs[w];
       drawLine(r, ax, ay, bx, by, 1.8, stem);
       const len = Math.hypot(bx - ax, by - ay);
       const dir = Math.atan2(by - ay, bx - ax);
@@ -548,12 +568,14 @@ export function buildLeafTexture(size = 1024) {
       }
     }
   }
+  yield;
   // palm frond (bottom-right): rachis up the middle, leaflets either side
   {
     const ox = half, oy = 0;
     const cx = ox + half * 0.5;
     drawLine(r, cx, oy, cx, oy + half, 2.2, stem);
     for (let k = 0; k < 46; k++) {
+      if (k % 4 === 3) yield;
       const t = (k + 0.5) / 46;
       const py = oy + half * t;
       for (const side of [-1, 1]) {
@@ -563,6 +585,7 @@ export function buildLeafTexture(size = 1024) {
       }
     }
   }
+  yield;
   // transparent texels carry a dull foliage colour (no dark fringes once
   // mipmaps blend them in)
   const { data } = r;

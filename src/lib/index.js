@@ -10,6 +10,8 @@
 //   PlanetPass      EffectComposer pass wrapping PlanetRenderer
 //   PlanetWeather   planet.weather: regional, timed storms / hurricanes /
 //                   rain / clear skies and lightning
+//   addons          optional features fetched on demand (loadAddon,
+//                   registerAddon, ...): see engine/addons.js
 // ============================================================================
 
 export {
@@ -20,6 +22,9 @@ export {
   PlanetWeather, WEATHER_TYPES, MAX_WEATHER_SYSTEMS, latLonToDirection, directionToLatLon, normalizeWeatherSystem,
 } from '../engine/weather.js';
 export { PlanetViewer } from '../engine/PlanetViewer.js';
+export {
+  ADDONS, loadAddon, registerAddon, getAddon, addonStatus, onAddonChange, isAddonEnabled, setAddonEnabled,
+} from '../engine/addons.js';
 export { bakePlanet } from '../engine/PlanetBaker.js';
 export { PlanetPass } from './PlanetPass.js';
 export {

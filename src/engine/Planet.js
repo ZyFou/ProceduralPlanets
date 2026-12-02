@@ -14,7 +14,8 @@ import {
 } from './star.js';
 import { createGasSurfaceMaterial, createRingMaterial, createRingGeometry, GasJetTable } from './gas.js';
 import { PlanetWorld } from './PlanetWorld.js';
-import { PlanetForest } from './forest/PlanetForest.js';
+import { forestConfig, applyForestUniforms } from './forest/forestUniforms.js';
+import { getAddon, loadAddon, isAddonEnabled, onAddonChange } from './addons.js';
 import { PlanetHeightSampler } from './PlanetHeightSampler.js';
 import { PlanetWeather, normalizeWeatherSystems } from './weather.js';
 import { applyCloudV2Uniforms } from './cloudsV2.js';
@@ -269,8 +270,12 @@ export class Planet extends THREE.Object3D {
     if (this.params.wireframe) this.world.setWireframe(true);
     const sampleDir = new THREE.Vector3();
     this.world.sampleRadius = (d) => this.getSurfaceRadius(sampleDir.set(d[0], d[1], d[2]));
-    this.forest = new PlanetForest(this._scene, this.uniforms, (dir) => this.getSurfaceRadius(dir));
-    this.forest.configure(this.params);
+    /** The trees (PlanetForest from the "trees" addon): null until needed. See _ensureForest(). */
+    this.forest = null;
+    this._forestConfig = null;
+    this._syncForest();
+    // the trees addon switched on / off (setAddonEnabled): follow it
+    this._offAddons = onAddonChange((name) => { if (name === 'trees') this._syncForest(); });
     this._terrainRevision = 0;
     this._terrainProgram = null;
     this._terrain = { mode: 'procedural', graph: null };
@@ -499,6 +504,52 @@ export class Planet extends THREE.Object3D {
     this.starMesh?.scale.setScalar(this.params.radius);
   }
 
+  // tree uniforms (the terrain's forest floor) follow the params at once;
+  // the forest itself comes with the trees addon
+  // (the trees addon switched off draws no trees and no forest floor, as if
+  // treesEnabled were false, without touching the params)
+  _syncForest() {
+    const config = forestConfig(this.params);
+    if (!isAddonEnabled('trees')) {
+      config.enabled = false;
+      this.forest?.dispose();
+      this.forest = null;
+    }
+    this._forestConfig = config;
+    applyForestUniforms(this.uniforms, config);
+    this.forest?.configure(this.params);
+  }
+
+  /**
+   * The planet's forest, created once the trees addon is loaded; until then
+   * this starts loading it (once) and returns null. Called by PlanetRenderer
+   * when the camera nears a planet with trees.
+   */
+  _ensureForest() {
+    if (this.forest || this._disposed || !isAddonEnabled('trees')) return this.forest;
+    const addon = getAddon('trees');
+    if (!addon) {
+      loadAddon('trees').catch((err) => console.warn('procedural-planets: the trees addon failed to load', err));
+      return null;
+    }
+    this.forest = addon.createForest(this._scene, this.uniforms, (dir) => this.getSurfaceRadius(dir));
+    this.forest.configure(this.params);
+    return this.forest;
+  }
+
+  /**
+   * Load the addons this planet's params ask for now, instead of when the
+   * camera gets close (e.g. before a screenshot at the surface).
+   * Resolves once they are ready.
+   */
+  async loadAddons() {
+    if (this.params.mode === 'planet' && this._forestConfig.enabled && isAddonEnabled('trees')) {
+      await loadAddon('trees');
+      this._ensureForest();
+    }
+    return this;
+  }
+
   _syncMode() {
     const mode = this.params.mode;
     this.world.group.visible = mode === 'planet';
@@ -589,7 +640,7 @@ export class Planet extends THREE.Object3D {
     if (ATMO_KEYS.has(key)) this._syncAtmosphere();
     if (WATER_KEYS.has(key)) this._syncWater();
     if (WEATHER_KEYS.has(key)) this._weatherDirty = true;
-    if (TREE_KEYS.has(key)) this.forest.configure(this.params);
+    if (TREE_KEYS.has(key)) this._syncForest();
 
     switch (key) {
       case 'seed': {
@@ -1047,7 +1098,9 @@ export class Planet extends THREE.Object3D {
     this._disposed = true;
     this.cancelTerrainCompilation();
     this.world.dispose();
-    this.forest.dispose();
+    this._offAddons?.();
+    this.forest?.dispose();
+    this.forest = null;
     this.paintLayers.dispose();
     this.ringMesh.geometry.dispose();
     this.gasMesh.geometry.dispose();

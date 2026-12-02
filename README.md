@@ -197,6 +197,7 @@ gallery and a playground that runs your code against the published package.
 | [API reference](docs/api.md) | `Planet`, `PlanetRenderer`, `PlanetViewer`, `bakePlanet`, `PlanetPass`, export helpers |
 | [Parameters](docs/parameters.md) | Every parameter: type, default, range, meaning |
 | [Presets](docs/presets.md) | The built-in looks |
+| [Addons](docs/addons.md) | Optional features fetched on demand (trees), eager bundling |
 | [Baking and export](docs/baking.md) | `bakePlanet`, glTF / ZIP export |
 | [Studio interop](docs/studio-interop.md) | Load studio projects and exports in code |
 | [Examples](examples/) | Runnable pages: `npm run dev`, then open `/examples/` |

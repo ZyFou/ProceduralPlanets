@@ -177,6 +177,10 @@ planet.set({ treeDensity: 1, treeHeight: 25, treeDistance: 6000 });
 planet.set({ treesEnabled: false });   // planète sans arbres
 ```
 
+Les arbres sont un [addon](../addons.md) : leur code et leurs modèles sont
+téléchargés la première fois que la caméra approche d’une planète avec des
+arbres (`await planet.loadAddons()` les charge à l’avance).
+
 `unitScale` est la taille d'une unité du monde en mètres (100 par défaut : une
 planète de 2000 unités mesure 200 km de rayon avec 8 km de relief). Elle
 dimensionne les arbres (`treeHeight` et `treeDistance` sont en mètres), le

@@ -286,6 +286,11 @@ export class Planet extends Object3D {
   serialize(): SerializedPlanet;
   /** From a studio export / project / parameter object (older studio params are migrated). */
   static fromJSON(json: string | SerializedPlanet | LegacySerializedPlanet | PlanetProjectDocument | { params: PlanetParams; terrain?: TerrainConfiguration; paint?: SerializedPlanetPaint | null } | PlanetParams, options?: PlanetOptions): Planet;
+  /**
+   * Load the addons this planet's params ask for (the trees addon when
+   * `treesEnabled`) now, instead of when the camera first gets close.
+   */
+  loadAddons(): Promise<this>;
   /** Free the planet's GPU resources. */
   dispose(): void;
 }
@@ -504,3 +509,33 @@ export function validateParams(patch: Record<string, unknown>): { params: Planet
 export function normalizeParam(key: string, value: unknown): { ok: boolean; value?: unknown; reason?: 'unknown' | 'invalid' };
 export function resolvePlanetParams(options?: PlanetOptions): ResolvedPlanetParams;
 export function migrateParams(params: PlanetParams, presetKey?: TerrestrialPresetName, modePreset?: Partial<Record<PlanetMode, string>>): PlanetParams;
+
+// ---------------------------------------------------------------- addons
+/** Built-in addon names. */
+export type AddonName = 'trees';
+export type AddonStatus = 'idle' | 'loading' | 'ready' | 'error';
+/** An optional feature fetched on demand (see docs/addons.md). */
+export interface Addon {
+  readonly name: string;
+  /** One-time setup (generated models / textures), awaited before the addon is used. */
+  prepare?(): Promise<unknown>;
+  [key: string]: unknown;
+}
+/** Names of the built-in addons. */
+export const ADDONS: readonly AddonName[];
+/** Fetch and prepare a built-in addon (once; later calls share the promise). */
+export function loadAddon(name: AddonName): Promise<Addon>;
+/** Install an addon imported eagerly, e.g. `TreesAddon` from `procedural-planets/addons/trees`. */
+export function registerAddon(addon: Addon): Promise<Addon>;
+/** The addon if it is loaded and prepared, else null. */
+export function getAddon(name: string): Addon | null;
+export function addonStatus(name: string): AddonStatus;
+/** Whether an addon is switched on (all are by default). */
+export function isAddonEnabled(name: string): boolean;
+/**
+ * Switch an addon on or off. Off: it is never fetched and planets stop drawing
+ * what it adds (their params are left untouched). On does not fetch it by itself.
+ */
+export function setAddonEnabled(name: string, enabled: boolean): void;
+/** Listen to addon status and enabled changes. Returns an unsubscribe function. */
+export function onAddonChange(listener: (name: string, status: AddonStatus) => void): () => void;

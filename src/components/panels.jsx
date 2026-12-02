@@ -8,10 +8,31 @@ import { PLANET_PRESETS, STAR_PRESETS, GAS_PRESETS } from '../engine/presets.js'
 import { DEFAULT_STAR_BODY } from '../engine/star.js';
 import { planetCodeSnippet } from '../project/codeSnippet.js';
 import { normalizeWeatherSystem } from '../engine/weather.js';
+import { fetchAddon, useAddon } from '../addons/addonPrefs.js';
 import SlidingIndicator from './ui/SlidingIndicator.jsx';
 
 // One component per side-panel tab. Each receives (params, onParam) and, for
 // the style panel, onPreset. Pure declarative mappings — no engine access.
+
+// Trees are an addon (engine/addons.js): fetched the first time a planet with
+// trees is approached, or right away when the user switches them on here.
+// The Addons page (#/addons) can switch the addon off for this browser.
+const loadTreesAddon = () => fetchAddon('trees');
+const openAddonsPage = () => { window.location.hash = '/addons'; };
+
+function TreesAddonNote({ enabled }) {
+  const { status, enabled: addonOn } = useAddon('trees');
+  if (!addonOn) return <p className="terrain-source-note">{translate("The trees addon is disabled on this device.")} <button type="button" onClick={openAddonsPage}>{translate("Open Addons")}</button></p>;
+  if (status === 'loading') return <p className="terrain-source-note">{translate("Loading the trees addon…")}</p>;
+  if (status === 'error') return <p className="terrain-source-note">{translate("The trees addon failed to load.")} <button type="button" onClick={loadTreesAddon}>{translate("Try again")}</button></p>;
+  if (status === 'ready') return <p className="terrain-source-note">{translate("Trees addon loaded.")}</p>;
+  return (
+    <p className="terrain-source-note">
+      {enabled ? translate("Trees are an addon: it downloads when you near the surface.") : translate("Trees are an addon: it downloads when you enable them.")}
+      {enabled && <> <button type="button" onClick={loadTreesAddon}>{translate("Load now")}</button></>}
+    </p>
+  );
+}
 
 export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural' }, onTerrainMode, onOpenNodes }) {
   useLocale();
@@ -84,7 +105,8 @@ export function BiomesPanel({ params: p, onParam }) {
         <ColorRow param="bioAlpine" label={translate("Alpine meadows")} value={p.bioAlpine} onChange={(v) => onParam('bioAlpine', v)} />
       </Section>
       <Section title={translate("Trees")}>
-        <Toggle param="treesEnabled" label={translate("Enabled")} value={p.treesEnabled} onChange={(v) => onParam('treesEnabled', v)} />
+        <Toggle param="treesEnabled" label={translate("Enabled")} value={p.treesEnabled} onChange={(v) => { onParam('treesEnabled', v); if (v) loadTreesAddon(); }} />
+        <TreesAddonNote enabled={p.treesEnabled} />
         <Slider param="treeDensity" label={translate("Density")} value={p.treeDensity} min={0} max={1} step={0.05} onChange={(v) => onParam('treeDensity', v)} title={translate("Forest cover where the climate allows trees (1 = closed canopy)")} />
         <Slider param="treeHeight" label={translate("Tree height")} value={p.treeHeight} min={4} max={60} step={1} digits={0} onChange={(v) => onParam('treeHeight', v)} title={translate("Mean tree height in metres (see World scale)")} />
         <Slider param="treeDistance" label={translate("Draw distance")} value={p.treeDistance} min={500} max={12000} step={250} digits={0} onChange={(v) => onParam('treeDistance', v)} title={translate("How far trees are drawn, in metres; they thin out with distance")} />

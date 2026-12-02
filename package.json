@@ -38,6 +38,10 @@
       "types": "./types/export.d.ts",
       "import": "./dist/lib/export.js"
     },
+    "./addons/trees": {
+      "types": "./types/addons/trees.d.ts",
+      "import": "./dist/lib/addons/trees.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

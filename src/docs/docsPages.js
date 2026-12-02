@@ -6,6 +6,7 @@ import parameters from '../../docs/parameters.md?raw';
 import presets from '../../docs/presets.md?raw';
 import weather from '../../docs/weather.md?raw';
 import baking from '../../docs/baking.md?raw';
+import addons from '../../docs/addons.md?raw';
 import studioInterop from '../../docs/studio-interop.md?raw';
 import gettingStartedFr from '../../docs/fr/getting-started.md?raw';
 import embeddingFr from '../../docs/fr/embedding.md?raw';
@@ -33,6 +34,7 @@ export const DOCS_PAGES = [
   { id: 'examples', group: 'start', title: 'Examples', component: 'examples', summary: 'Runnable pages that use the package' },
   { id: 'embedding', group: 'guides', title: 'Embedding guide', file: 'embedding', source: embedding, summary: 'Render order, depth, tone mapping, EffectComposer, scale, performance' },
   { id: 'weather', group: 'guides', title: 'Weather', file: 'weather', source: weather, summary: 'Storms, hurricanes, rain fronts and lightning' },
+  { id: 'addons', group: 'guides', title: 'Addons', file: 'addons', source: addons, summary: 'Optional features fetched on demand: loading, eager bundling, switching off' },
   { id: 'baking', group: 'guides', title: 'Baking and export', file: 'baking', source: baking, summary: 'bakePlanet, glTF and ZIP export' },
   { id: 'studio-interop', group: 'guides', title: 'Studio interop', file: 'studio-interop', source: studioInterop, summary: 'Load studio projects and exports in code' },
   { id: 'api', group: 'reference', title: 'API reference', file: 'api', source: api, summary: 'Planet, PlanetRenderer, PlanetViewer, bakePlanet, PlanetPass' },

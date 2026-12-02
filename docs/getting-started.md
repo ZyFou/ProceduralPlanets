@@ -169,6 +169,10 @@ planet.set({ treeDensity: 1, treeHeight: 25, treeDistance: 6000 });
 planet.set({ treesEnabled: false });   // bare planet
 ```
 
+The trees are an [addon](addons.md): their code and models are fetched the
+first time the camera nears a planet with trees (`await planet.loadAddons()`
+loads them ahead of time).
+
 `unitScale` is the size of a world unit in metres (100 by default: a
 planet of radius 2000 units is 200 km in radius with 8 km of relief). It sizes the trees
 (`treeHeight` and `treeDistance` are in metres), the surf and caustics in

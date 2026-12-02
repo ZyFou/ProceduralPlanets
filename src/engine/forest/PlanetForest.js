@@ -2,14 +2,21 @@ import * as THREE from 'three';
 import { NOISE_UNIFORMS_GLSL, NOISE_FUNCTIONS_GLSL } from '../noiseGLSL.js';
 import { TOON_GLSL, ATMOSPHERE_GLSL, CLOUD_FIELD_GLSL, SURFACE_GLSL } from '../surfaceGLSL.js';
 import { PLANET_PAINT_GLSL } from '../../paint/planetPaintGLSL.js';
-import { buildTreeModels, buildLeafTexture, buildBarkTexture, SPECIES } from './treeModels.js';
+import { buildTreeModels, buildLeafTexture, buildLeafTextureAsync, buildBarkTexture, SPECIES } from './treeModels.js';
+import { TREE_UNIFORMS_GLSL, TREE_COVER_GLSL, TREE_SHADOW_GLSL } from './forestGLSL.js';
 import {
-  TREE_UNIFORMS_GLSL, TREE_COVER_GLSL, TREE_PLACE_GLSL, TREE_COMMON_GLSL, HEMI_OCT_GLSL, TREE_SHADOW_GLSL,
+  TREE_PLACE_GLSL, TREE_COMMON_GLSL, HEMI_OCT_GLSL,
   TREE_MESH_VERTEX, TREE_MESH_FRAGMENT, TREE_IMPOSTOR_VERTEX, TREE_IMPOSTOR_FRAGMENT,
-} from './forestGLSL.js';
+} from './forestRenderGLSL.js';
+import { SHADOW_SIZE, forestConfig, applyForestUniforms } from './forestUniforms.js';
 
 // ============================================================================
 // PlanetForest — trees on the terrain, GPU-placed, in two levels of detail.
+//
+// This module is the "trees" ADDON (see ../addons.js): it is loaded with a
+// dynamic import() only when a planet with trees is approached. Its uniforms
+// and the terrain's forest-floor shading live in the core (forestUniforms.js,
+// forestGLSL.js).
 //
 // Placement. Tree candidates live in 32 x 32 tiles on an equal-angle cube
 // map, one candidate per cell at about a third of a tree height apart. A
@@ -52,7 +59,6 @@ const SLOT_COLS = 32;            // tiles per atlas row (1024 texels)
 const SLOT_SPLIT = [[0, 768, 32], [768, 1280, 16], [1280, 2048, 8]];
 const SLOT_CAPS = [8, 16, 32];
 const BAKE_ROWS_PER_FRAME = 320; // candidate rows (x 32) baked per frame
-const SHADOW_SIZE = 2048;        // tree shadow map (per cascade)
 const BOUNDS_PER_FRAME = 8;      // tile height bounds sampled per frame (CPU, nearest first)
 
 // the equal-angle cube faces (must match TREE_PLACE_GLSL)
@@ -66,8 +72,6 @@ function faceDir(f, a, b, out) {
   out.set(n[0] + tu * u[0] + tv * v[0], n[1] + tu * u[1] + tv * v[1], n[2] + tu * u[2] + tv * v[2]);
   return out.normalize();
 }
-
-const srgbToLinear = (c) => Math.pow(Math.max(c, 0), 2.2);
 
 const QUAD_VERTEX = /* glsl */ `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -102,6 +106,7 @@ ${TREE_COMMON_GLSL}
 // impostor atlases depend on the foliage / bark colours and the renderer,
 // and are shared between planets with the same palette.
 let _models = null;
+let _preparing = null;
 function models() {
   if (!_models) {
     _models = {
@@ -111,6 +116,29 @@ function models() {
     };
   }
   return _models;
+}
+
+const nextTask = () => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * Build the shared tree models and textures in short slices (~0.3 s of work
+ * in all, no slice over a few tens of ms), so loading the addon mid-flight
+ * does not freeze a frame. Idempotent; models() builds them at once instead
+ * if a forest is created before this has finished.
+ */
+export function prepareForestAssets() {
+  if (_models) return Promise.resolve(_models);
+  _preparing ??= (async () => {
+    await nextTask();
+    const trees = buildTreeModels();
+    await nextTask();
+    const leafTex = await buildLeafTextureAsync(1024, nextTask);
+    await nextTask();
+    const barkTex = buildBarkTexture();
+    _models ??= { trees, leafTex, barkTex };
+    return _models;
+  })();
+  return _preparing;
 }
 
 const _atlases = new WeakMap();   // renderer -> Map(key -> { albedo, normal, refs })
@@ -321,27 +349,6 @@ const _sP = new THREE.Vector3();
 const _bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const _pv = new THREE.Matrix4();
 
-export function createForestUniforms() {
-  return {
-    uTreeDensity: { value: 0 },
-    uTreeH: { value: 0.2 },
-    uTreeRanges: { value: new THREE.Vector4(2, 8, 40, 0.4) },
-    uTreeWind: { value: 1 },
-    uMetre: { value: 0.01 },      // world units per metre (1 / unitScale)
-    uViewPos: { value: new THREE.Vector3() },
-    // tree shadows (PlanetForest._renderShadows)
-    uTreeShadowOn: { value: 0 },
-    uShadowMat0: { value: new THREE.Matrix4() },
-    uShadowMat1: { value: new THREE.Matrix4() },
-    uShadowMap0: { value: null },
-    uShadowMap1: { value: null },
-    uShadowInfo: { value: new THREE.Vector4(1 / SHADOW_SIZE, 0, 0, 1) },
-    uLeafCol: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0.05, 0.12, 0.03)) },
-    uBarkCol: { value: new THREE.Vector3(0.1, 0.07, 0.05) },
-    uSpecies: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0.5, 0.6, 0, 0)) },
-  };
-}
-
 export class PlanetForest {
   /**
    * @param {THREE.Scene} scene the planet's internal scene
@@ -460,25 +467,8 @@ export class PlanetForest {
 
   /** Tree parameters (from the planet's params). */
   configure(p) {
-    const c = this.config;
-    c.enabled = !!p.treesEnabled && p.treeDensity > 0;
-    c.density = p.treeDensity;
-    c.height = p.treeHeight;
-    c.distance = p.treeDistance;
-    c.unitScale = Math.max(p.unitScale, 1e-6);
-    c.leaf = [p.colTreeLeaf, p.colTreeTropical, p.colTreeConifer, p.colTreePalm];
-    c.bark = p.colTreeBark;
-    const u = this.uniforms;
-    const H = c.height / c.unitScale;
-    u.uTreeDensity.value = c.enabled ? c.density : 0;
-    u.uTreeH.value = H;
-    u.uTreeWind.value = p.treeWind ?? 1;
-    u.uMetre.value = 1 / c.unitScale;
-    // mesh range, full-density range, max range, mesh fade band
-    const maxR = Math.max(c.distance / c.unitScale, H * 10);
-    u.uTreeRanges.value.set(H * 8, Math.min(H * 36, maxR), maxR, H * 1.5);
-    c.leaf.forEach((col, i) => u.uLeafCol.value[i].set(...col.map(srgbToLinear)));
-    u.uBarkCol.value.set(...c.bark.map(srgbToLinear));
+    this.config = forestConfig(p);
+    applyForestUniforms(this.uniforms, this.config);
   }
 
   /** Match the terrain program (graph terrains): the placement evaluates its height field. */
