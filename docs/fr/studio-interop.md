@@ -58,8 +58,8 @@ que l’export du studio. Vous pouvez la stocker, l’envoyer et la restaurer av
 ## Graphes de nœuds de hauteur
 
 La source du terrain et le type d’astre sont indépendants. `params.mode`
-sélectionne Planète, Gaz ou Étoile ; `terrain.mode` sélectionne `procedural` ou
-`nodes`. Changer de type d’astre conserve le graphe tellurique. Les nœuds
+sélectionne Planète, Gaz ou Étoile ; `terrain.mode` sélectionne `procedural`,
+`nodes` ou `simulated`. Changer de type d’astre conserve le graphe tellurique. Les nœuds
 évaluent un champ de hauteur sur des directions normalisées de la sphère
 locale ; la hauteur finale est bornée à `[0, 1]` et le rayon de la surface vaut
 `radius + height * heightScale`.
@@ -106,6 +106,26 @@ brouillons dans la limite existante de 1 Mo.
 L’[exemple autonome](../../examples/node-graph.html) montre la construction, la
 sérialisation et le passage du terrain procédural au terrain par nœuds via
 l’API publique.
+
+## Terrain simulé
+
+Une planète dans le mode de terrain **Simulé** du studio stocke les réglages
+de sa simulation dans `terrain.simulation` (`{ ...settings, key }`). Ses cartes
+pèsent des mégaoctets, ce ne sont pas des paramètres : elles sont conservées
+sur l’appareil, pas dans le projet ni dans le JSON de préréglage. Le bouton de
+téléchargement de la section Simulation les enregistre dans un fichier
+`.ppsim`, que le package charge tel quel :
+
+```js
+import { Planet, SIM_SEA_LEVEL } from 'procedural-planets';
+
+const maps = await (await fetch('planet.ppsim')).arrayBuffer();
+const planet = new Planet({ seaLevel: SIM_SEA_LEVEL, terrain: { mode: 'simulated' }, simulation: maps });
+```
+
+**Utiliser en code** écrit ce code de chargement avec l’instantané de la
+planète. Sans le fichier, `simulatePlanet(terrain.simulation)` recalcule les
+mêmes cartes. Voir [terrain simulé](simulation.md).
 
 ## Création de peinture
 

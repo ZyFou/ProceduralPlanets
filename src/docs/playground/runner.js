@@ -22,6 +22,7 @@ export const IMPORT_MAP = {
     fflate: `${CDN}/fflate@0.8.3/esm/browser.js`,
     'procedural-planets': `${PACKAGE_URL}/dist/lib/procedural-planets.js`,
     'procedural-planets/export': `${PACKAGE_URL}/dist/lib/export.js`,
+    'procedural-planets/simulation': `${PACKAGE_URL}/dist/lib/simulation.js`,
   },
 };
 

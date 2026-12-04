@@ -101,6 +101,9 @@ float treeCoverN(vec3 dir, float h, float slope, float cLow, float mtn,
   float moist = climateMoist(dir, cLow, jit, noiseGiven ? moistN : moistNoise(dir));
   float lat = abs(dir.y);
   float line = uSnowLine * (1.0 - lat * lat * 0.85) - uTempBias * 0.25;
+#ifdef PP_SIM_TERRAIN
+  line = (simSeaTemp(dir) + 9.0) / simLapse() * (uSnowLine / 0.62);   // (see surfaceAlbedoL)
+#endif
 
   // biome map: forests need water and warmth; savannas keep scattered trees
   float forest = smoothstep(0.26, 0.5, moist);

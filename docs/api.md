@@ -10,7 +10,7 @@ import { createPlanetArchive, downloadPlanetArchive, exportPlanetGLB, toGLB } fr
 ```
 
 TypeScript declarations ship with the package (`types/index.d.ts`,
-`types/export.d.ts`). Every parameter is typed in the `PlanetParams`
+`types/export.d.ts`, `types/simulation.d.ts`). Every parameter is typed in the `PlanetParams`
 interface.
 
 ---
@@ -30,6 +30,8 @@ your scene and transform or parent it like any object. It is drawn by a
 | `params` | object | A whole parameter object (for example from the studio). Flat keys override it |
 | `lightSource` | `Object3D \| Vector3 \| null` | See [`lightSource`](#lightsource) |
 | `starShader` | string | Custom `starSurface()` GLSL body (stars) |
+| `terrain` | object | Where the relief comes from: `{ mode: 'procedural' }` (noise, the default), `{ mode: 'nodes', graph }` ([height node graphs](studio-interop.md#height-node-graphs)) or `{ mode: 'simulated', simulation? }` ([simulated terrain](#simulated-terrain)) |
+| `simulation` | bake, bytes or `null` | The maps of a simulated terrain, as for [`setSimulation()`](#simulated-terrain) |
 | `name` | string | `Object3D.name` |
 | *any parameter* | | `seed`, `radius`, `seaLevel`, … ([parameters.md](parameters.md)) |
 
@@ -42,6 +44,8 @@ Unknown keys, and values of the wrong type, are skipped with a warning.
 |---|---|
 | `planetType` | `'terrestrial' \| 'gas' \| 'star'` (read-only; `Object3D.type` is `'Planet'`) |
 | `params` | The current, fully resolved parameters. Treat as read-only and use `set()` |
+| `terrain` | A detached copy of the applied terrain configuration: `{ mode, graph?, simulation? }` (read-only; use `setTerrain()`) |
+| `simulation` | The frame or bake a simulated terrain is drawn from, or `null` (read-only; use `setSimulation()`) |
 | `lightSource` | Where the sunlight comes from (below) |
 | `time` | Shader clock in seconds (waves, gas flow, star surface) |
 | `cloudTime` | Integrated cloud clock |
@@ -68,14 +72,17 @@ Unknown keys, and values of the wrong type, are skipped with a warning.
 | `applyPreset(name, { setType = true })` | Apply a preset. A terrestrial preset resets all terrestrial keys first (the seed is kept). A gas or star preset resets its own domain. Switches the body type unless `setType: false` |
 | `randomizeSeed()` | New random seed; returns it |
 | `setStarShader(glsl, renderer?)` | Replace the star surface function. With a renderer, or after the first render, it is compile-checked first. Returns `{ ok, error? }` |
+| `setTerrain(terrain, { renderer? })` | `Promise`: switch the terrain source (`procedural`, `nodes`, `simulated`). With a renderer, the new shaders are compile-checked first. Resolves with `{ ok, revision, error?, diagnostics? }`; a failed candidate keeps the previous terrain |
+| `setTerrainGraph(graph, { renderer? })` | `Promise`: `setTerrain({ mode: 'nodes', graph })` |
+| `setSimulation(data)` | Give a simulated terrain its maps: a bake, its encoded bytes (`Uint8Array` / `ArrayBuffer`), a timeline keyframe, or `null` for an empty ocean world. Maps are swapped in place, no shader is recompiled. Returns `this` |
 | `getSurfaceRadius(localDir)` | Terrain radius along a local direction (CPU mirror of the base height field) |
 | `getSurfacePoint(localDir, target?)` | **World-space** point on the terrain or sea surface along a local direction |
 | `raycast(raycaster, intersects)` | `THREE.Raycaster` support (a sphere at `surfaceRadius`) |
 | `update(delta)` | Advance the clocks. `PlanetRenderer` calls this unless `autoUpdate` is off |
 | `transition(patch, { duration })` | Glide numeric / colour parameters to new values over `duration` seconds of planet time. Rebuild / re-bake keys and counts switch at once. Returns `this` |
 | `addEventListener('lightning', fn)` | Every lightning strike: `{ position (world), direction (local), intensity, ground, system }` |
-| `serialize()` | `{ app, version, mode, params }`, the same shape as the studio's `planet_preset.json` |
-| `clone()` / `copy(source)` | Object3D clone, including the parameters, light source and star shader |
+| `serialize()` | `{ app, version, mode, params, terrain, paint }`, the same shape as the studio's `planet_preset.json`. The maps of a simulated terrain are not included |
+| `clone()` / `copy(source)` | Object3D clone, including the parameters, terrain, simulation maps, light source and star shader |
 | `dispose()` | Free the planet's GPU resources |
 | `setParam(key, value)` | Low-level, **unvalidated** single-key setter (used by the studio UI) |
 
@@ -216,6 +223,91 @@ the baked parameters.
 options (the default `output` is `'linear'`), or `{ planetRenderer }` to reuse
 one. Put it right after the `RenderPass` and end the chain with an
 `OutputPass`. See the [embedding guide](embedding.md#effectcomposer).
+
+---
+
+## Simulated terrain
+
+A terrestrial planet's relief and climate can come from a simulation of its
+history: plate tectonics, river erosion, winds and rain. The simulation runs
+once and gives a set of maps, the **bake**, that a `Planet` in
+`terrain.mode: 'simulated'` is drawn from. The guide is
+[simulation.md](simulation.md).
+
+Everything in this section is also exported by `procedural-planets/simulation`,
+an entry point without three.js or the engine, for a Web Worker or Node.js
+(types in `types/simulation.d.ts`).
+
+```js
+import {
+  simulatePlanet, runSimulation, normalizeSimSettings, simulationKey,
+  encodeSimBake, decodeSimBake, frameBiomes,
+  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION,
+} from 'procedural-planets';
+
+const result = await simulatePlanet({ seed: 42, plates: 12, duration: 600 }, {
+  onProgress: ({ phase, progress, t }) => console.log(phase, progress, t),
+  onFrame: (frame) => planet.setSimulation(frame),
+});
+planet.setSimulation(result.bake);
+```
+
+### Functions
+
+| Function | Description |
+|---|---|
+| `simulatePlanet(settings?, options?)` | `Promise<{ bake, encoded, events } \| null>`: run a simulation on the calling thread in short slices. Options: `onProgress({ phase, progress, t })`, `onFrame(frame)` (the timeline's keyframes), `signal` (an `AbortSignal`; the promise then resolves with `null`), `sliceMs` (default `24`, the time worked before yielding to the page), `encode` (default `true`; `false` skips the compression and gives `encoded: null`) |
+| `runSimulation(settings?, { encode = true })` | The same simulation as a synchronous generator, with no dependency on three.js or the DOM: drain it in a Web Worker. Yields `{ type: 'progress', phase, progress, t }`, `{ type: 'frame', frame }`, then `{ type: 'done', bake, encoded, events }` |
+| `normalizeSimSettings(input?)` | A complete, clamped settings object. Unknown keys are dropped |
+| `simulationKey(input?)` | A string identifying the result of these settings (`sim1-…`): equal keys, equal planets. Use it as a cache key |
+| `encodeSimBake(bake)` | Compress a bake or a keyframe into one `Uint8Array` (lossless; about 1 MB at `standard` quality) |
+| `decodeSimBake(bytes)` | The bake back from its bytes (`Uint8Array` or `ArrayBuffer`). Throws on data that is not a bake |
+| `frameBiomes(frame)` | `Uint8Array`: a biome per texel, as an index into `SIM_BIOMES` |
+
+### Settings
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `seed` | `1337` | integer | Everything derives from it |
+| `plates` | `12` | 4 – 24 | Tectonic plates at the start |
+| `duration` | `600` | 50 – 3000 | Simulated time, in million years |
+| `land` | `0.3` | 0.08 – 0.7 | Share of the surface above the sea |
+| `plateSpeed` | `1` | 0.3 – 2.5 | 1 = Earth's plates |
+| `erosion` | `1` | 0 – 2.5 | River and weathering strength |
+| `temperature` | `0` | −25 – 25 | Global offset, degrees C |
+| `rainfall` | `1` | 0.2 – 2.5 | 1 = Earth's mean precipitation |
+| `quality` | `'standard'` | `'draft'`, `'standard'`, `'high'` | Resolution of the plates and of the maps |
+
+### Frames and bakes
+
+A frame is a set of latitude / longitude maps of `width` × `height` texels
+(row 0 at the south pole, column 0 at longitude −180°), at the simulated time
+`t` (million years):
+
+| Field | Type | Content |
+|---|---|---|
+| `elevation` | `Int16Array` | km × 2000, sea level at 0 |
+| `ruggedness` | `Uint8Array` | How folded the crust is |
+| `climate` | `Uint8Array` (RGBA) | Sea-level temperature, moisture index, continentality, river strength |
+| `precip` | `Uint8Array` | Precipitation, square-root coded |
+| `plates` | `Uint8Array` | Plate id |
+| `boundaries` | `Uint8Array` | 0 none, 1 convergent, 2 divergent, 3 transform |
+| `stats` | object | `{ land, ice, peak, deep, meanTemp, landRain, plates }`: shares of the surface, km, °C, mm a year |
+
+A bake is the final frame at full resolution, plus `key` (its
+`simulationKey`), `settings` and `events`: `{ t, type, plates }` with `type`
+one of `'collision'`, `'rift'`, `'subducted'`.
+
+### Constants
+
+| Export | Description |
+|---|---|
+| `SIM_DEFAULTS` | The default settings (frozen) |
+| `SIM_QUALITY` | Per quality: `{ tect, fine, frames }`, the cube-face resolution of the plates and of the relief, and the number of keyframes. Maps are `4 × fine` by `2 × fine` texels |
+| `SIM_BIOMES` | The biomes: `{ id, label, color: [r, g, b] }` (0–255), indexed by `frameBiomes()` |
+| `SIM_SEA_LEVEL` | `0.4`: the `seaLevel` parameter a simulated planet expects |
+| `SIM_KM_RANGE` | `15`: kilometres of relief per unit of height above the sea |
+| `SIM_VERSION` | Version of the simulation model, part of every `simulationKey` |
 
 ---
 

@@ -9,9 +9,11 @@ import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PlanetParams, ResolvedPlanetParams, ColorInput } from './params';
 import type { HeightGraph, TerrainConfiguration, TerrainResult } from './graph';
+import type { SimulationFrame } from './simulation';
 
 export type { PlanetParams, ResolvedPlanetParams, ColorInput };
 export * from './graph';
+export * from './simulation';
 
 /** Public body types. */
 export type PlanetType = 'terrestrial' | 'gas' | 'star';
@@ -163,6 +165,8 @@ export interface PlanetOptions extends PlanetParams {
   params?: PlanetParams;
   /** Terrestrial height generation source. Retained when displaying Gas or Star. */
   terrain?: TerrainConfiguration;
+  /** Maps of a simulated terrain (see Planet.setSimulation). */
+  simulation?: SimulationFrame | Uint8Array | ArrayBuffer | null;
   paint?: SerializedPlanetPaint | null;
   /**
    * Light direction: an Object3D (a Planet star, a DirectionalLight, any object: the
@@ -259,6 +263,15 @@ export class Planet extends Object3D {
   /** Validate and atomically apply a graph. Failed candidates retain the previous terrain. */
   setTerrainGraph(graph: HeightGraph, options?: { renderer?: WebGLRenderer | null }): Promise<TerrainResult>;
   setTerrain(terrain: TerrainConfiguration, options?: { renderer?: WebGLRenderer | null }): Promise<TerrainResult>;
+  /**
+   * The maps a simulated terrain (terrain.mode 'simulated') is drawn from: a bake
+   * (from simulatePlanet / decodeSimBake, or the bytes of encodeSimBake), a timeline
+   * keyframe, or null for an empty ocean world. Swapping maps never recompiles a shader.
+   * Not part of serialize(): store the encoded bake next to it.
+   */
+  setSimulation(data: SimulationFrame | Uint8Array | ArrayBuffer | null): this;
+  /** The frame / bake given to setSimulation(), or null. */
+  readonly simulation: SimulationFrame | null;
   /** Ignore any pending shader compilation candidate. */
   cancelTerrainCompilation(): void;
 

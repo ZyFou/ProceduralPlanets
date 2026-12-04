@@ -4,10 +4,12 @@ import { validateGraph } from '../engine/graph/index.js';
 export function terrainDraftState(design) {
   const draft = design.editor?.draftGraph ?? design.terrain.graph;
   const validation = design.terrain.mode === 'nodes' ? validateGraph(draft) : { valid: true, diagnostics: [] };
+  // (procedural and simulated terrains have no graph to validate)
+  const graphless = design.terrain.mode !== 'nodes';
   return {
     valid: validation.valid, diagnostics: validation.diagnostics,
-    recoverable: design.terrain.mode === 'procedural' || validateGraph(design.terrain.graph).valid,
-    candidate: design.terrain.mode === 'procedural' || !validation.valid ? design.terrain : { mode: 'nodes', graph: draft },
+    recoverable: graphless || validateGraph(design.terrain.graph).valid,
+    candidate: graphless || !validation.valid ? design.terrain : { mode: 'nodes', graph: draft },
   };
 }
 

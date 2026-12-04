@@ -10,6 +10,7 @@ import { planetCodeSnippet } from '../project/codeSnippet.js';
 import { normalizeWeatherSystem } from '../engine/weather.js';
 import { fetchAddon, useAddon } from '../addons/addonPrefs.js';
 import SlidingIndicator from './ui/SlidingIndicator.jsx';
+import SimulationPanel from '../sim/SimulationPanel.jsx';
 
 // One component per side-panel tab. Each receives (params, onParam) and, for
 // the style panel, onPreset. Pure declarative mappings — no engine access.
@@ -34,7 +35,7 @@ function TreesAddonNote({ enabled }) {
   );
 }
 
-export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural' }, onTerrainMode, onOpenNodes }) {
+export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural' }, onTerrainMode, onOpenNodes, simulation }) {
   useLocale();
   return (
     <>
@@ -43,16 +44,18 @@ export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural
           <SlidingIndicator selector="button.active" />
           <button type="button" className={terrain.mode === 'procedural' ? 'active' : ''} onClick={() => onTerrainMode?.('procedural')}>{translate("Procedural")}</button>
           <button type="button" className={terrain.mode === 'nodes' ? 'active' : ''} onClick={() => terrain.mode === 'nodes' ? onOpenNodes?.() : onTerrainMode?.('nodes')}>{translate("Nodes")}</button>
+          <button type="button" className={terrain.mode === 'simulated' ? 'active' : ''} onClick={() => terrain.mode !== 'simulated' && onTerrainMode?.('simulated')} title={translate("Plate tectonics, erosion and climate simulated over geological time")}>{translate("Simulated")}</button>
         </div>
         {terrain.mode === 'nodes' && <p className="terrain-source-note">{translate("The node graph controls the relief.")} <button type="button" onClick={onOpenNodes}>{translate("Open graph editor")}</button></p>}
       </Section>
+      {terrain.mode === 'simulated' && simulation && <SimulationPanel session={simulation} />}
       <Section title={translate("Planet")}>
         <Slider param="radius" label={translate("Radius")} value={p.radius} min={600} max={6000} step={50} digits={0} onChange={(v) => onParam('radius', v)} />
         <Slider param="heightScale" label={translate("Height scale")} value={p.heightScale} min={20} max={400} step={5} digits={0} onChange={(v) => onParam('heightScale', v)} />
         <Slider param="seaLevel" label={translate("Sea level")} value={p.seaLevel} min={0} max={0.9} step={0.01} onChange={(v) => onParam('seaLevel', v)} />
         <Slider param="unitScale" label={translate("World scale")} value={p.unitScale} min={10} max={1000} step={10} digits={0} onChange={(v) => onParam('unitScale', v)} title={translate("Metres per world unit: sizes the trees, the surf and the surface walk")} />
       </Section>
-      {terrain.mode !== 'nodes' && <><Section title={translate("Noise")}>
+      {terrain.mode === 'procedural' && <><Section title={translate("Noise")}>
         <Slider param="noiseScale" label={translate("Scale")} value={p.noiseScale} min={0.5} max={8} step={0.1} digits={1} onChange={(v) => onParam('noiseScale', v)} />
         <Slider param="octaves" label={translate("Octaves")} value={p.octaves} min={3} max={8} step={1} digits={0} onChange={(v) => onParam('octaves', v)} title={translate("Rebuilds the shaders")} />
         <Slider param="persistence" label={translate("Persistence")} value={p.persistence} min={0.3} max={0.7} step={0.01} onChange={(v) => onParam('persistence', v)} />
@@ -68,6 +71,14 @@ export function TerrainPanel({ params: p, onParam, terrain = { mode: 'procedural
         <Slider param="erosion" label={translate("Erosion")} value={p.erosion} min={0} max={1} step={0.05} onChange={(v) => onParam('erosion', v)} title={translate("Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail")} />
       </Section>
       </>}
+      {/* (no param tags: these are the Noise section's parameters, shown again) */}
+      {terrain.mode === 'simulated' && <Section title={translate("Fine relief")}>
+        <p className="terrain-source-note">{translate("Relief finer than the simulation's maps: rugged where the crust was folded, faint on the plains.")}</p>
+        <Slider label={translate("Octaves")} value={p.octaves} min={3} max={8} step={1} digits={0} onChange={(v) => onParam('octaves', v)} title={translate("Rebuilds the shaders")} />
+        <Slider label={translate("Persistence")} value={p.persistence} min={0.3} max={0.7} step={0.01} onChange={(v) => onParam('persistence', v)} />
+        <Slider label={translate("Lacunarity")} value={p.lacunarity} min={1.5} max={3} step={0.05} onChange={(v) => onParam('lacunarity', v)} />
+        <Slider label={translate("Erosion")} value={p.erosion} min={0} max={1} step={0.05} onChange={(v) => onParam('erosion', v)} title={translate("Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail")} />
+      </Section>}
     </>
   );
 }

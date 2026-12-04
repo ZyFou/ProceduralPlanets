@@ -6,6 +6,7 @@ import {
   STAR_DEFAULTS, STAR_KEYS, STAR_PRESETS,
   GAS_DEFAULTS, GAS_KEYS, GAS_PRESETS, seedToOffset, migrateParams,
 } from './presets.js';
+import { SimulationMaps, createSimTerrainProgram, toSimulationFrame } from './sim/simTerrainProgram.js';
 import { createSharedUniforms, createTerrainMaterial, createTerrainUniforms, UNIFORM_MAP } from './materials.js';
 import { compileGraph } from './graph/index.js';
 import { ProgramWarmer } from './ProgramWarmer.js';
@@ -186,7 +187,7 @@ function acceptParams(patch, where) {
   return params;
 }
 
-const OPTION_KEYS = new Set(['type', 'preset', 'params', 'lightSource', 'starShader', 'name', 'terrain', 'paint']);
+const OPTION_KEYS = new Set(['type', 'preset', 'params', 'lightSource', 'starShader', 'name', 'terrain', 'paint', 'simulation']);
 
 /**
  * Resolve Planet constructor options into a full parameter object:
@@ -280,6 +281,10 @@ export class Planet extends THREE.Object3D {
     this._terrainProgram = null;
     this._terrain = { mode: 'procedural', graph: null };
     this._disposed = false;
+    /** Maps of a simulated terrain (SimulationMaps), created with the first simulated terrain. */
+    this._simMaps = null;
+    this._simProgram = null;
+    if (options.simulation) this.setSimulation(options.simulation);
     const terrain = options.terrain;
     if (terrain) {
       const program = this._compileTerrain(terrain);
@@ -303,10 +308,35 @@ export class Planet extends THREE.Object3D {
   get terrain() { return JSON.parse(JSON.stringify(this._terrain)); }
 
   _compileTerrain(terrain) {
-    if (!terrain || !['procedural', 'nodes'].includes(terrain.mode)) throw new Error('Unsupported terrain mode.');
+    if (!terrain || !['procedural', 'nodes', 'simulated'].includes(terrain.mode)) throw new Error('Unsupported terrain mode.');
     if (terrain.mode === 'nodes' && !terrain.graph) throw new Error('Nodes terrain requires a valid height graph.');
+    if (terrain.mode === 'simulated') return this._simulationProgram();
     return terrain.mode === 'nodes' ? compileGraph(terrain.graph, this.params) : null;
   }
+
+  // one program for every simulated terrain of this planet: its maps change in place
+  _simulationProgram() {
+    this._simMaps ??= new SimulationMaps();
+    return this._simProgram ??= createSimTerrainProgram(this._simMaps, this.params, this.uniforms);
+  }
+
+  /**
+   * The maps a simulated terrain (terrain.mode 'simulated') is drawn from: a
+   * bake (the object from runSimulation / decodeSimBake, or the bytes of
+   * encodeSimBake), a timeline keyframe, or null for the empty ocean world.
+   * Swapping maps never recompiles a shader: keyframes can be played back.
+   * The maps are not part of serialize(): store the encoded bake next to it.
+   */
+  setSimulation(data) {
+    const frame = toSimulationFrame(data);
+    this._simMaps ??= new SimulationMaps();
+    this._simMaps.setFrame(frame);
+    this._version++;
+    return this;
+  }
+
+  /** The frame / bake given to setSimulation() (null: none). */
+  get simulation() { return this._simMaps?.source ?? null; }
 
   _terrainMaterials(program) {
     const shared = createTerrainUniforms(this.uniforms, program);
@@ -1084,6 +1114,7 @@ export class Planet extends THREE.Object3D {
       this.set(JSON.parse(JSON.stringify(source.params)));
       this.cancelTerrainCompilation();
       const terrain = source.terrain;
+      if (source.simulation || this._simMaps) this.setSimulation(source.simulation);
       const program = this._compileTerrain(terrain);
       this._installTerrain(terrain, program, this._terrainMaterials(program));
       this.setPaint(source.paint);
@@ -1102,6 +1133,7 @@ export class Planet extends THREE.Object3D {
     this.forest?.dispose();
     this.forest = null;
     this.paintLayers.dispose();
+    this._simMaps?.dispose();
     this.ringMesh.geometry.dispose();
     this.gasMesh.geometry.dispose();
     this.starMesh.geometry.dispose();

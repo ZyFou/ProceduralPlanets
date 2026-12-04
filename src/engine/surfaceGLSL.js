@@ -758,8 +758,21 @@ float seabedCaustics(vec3 wp, float fp, float depth) {
   return (pow(a, 6.0) + pow(b, 6.0) * 0.6) * 1.7 * fade * atten;
 }
 
+#ifdef PP_SIM_TERRAIN
+// Simulated planets (sim/simTerrainProgram.js): the climate is read from the
+// simulation's maps instead of being derived from the latitude.
+// sea-level temperature (C)
+float simSeaTemp(vec3 dir) { return simClimate(dir).r * 80.0 - 40.0 + uTempBias * 22.0; }
+// cooling per unit of relief above the sea: 6.5 C / km, the relief spans 15 km
+float simLapse() { return 97.5 * max(1.0 - uSeaLevel, 0.05); }
+#endif
+
 // temperature 0 (polar) .. 1 (equatorial); altitude lapse cools peaks
 float climateTemp(vec3 dir, float rel, float jit) {
+#ifdef PP_SIM_TERRAIN
+  // the biome grid's bands sit at 0.34 / 0.68: about 4 C and 21 C
+  return sat((simSeaTemp(dir) - max(rel - SIM_SHORE_RISE / max(1.0 - uSeaLevel, 0.05), 0.0) * simLapse() + 12.5) / 50.0 + jit * 0.05);
+#endif
   float lat = abs(dir.y);
   float t = 1.0 - pow(lat, 1.35) * 1.02 - rel * 0.85 + uTempBias * 0.45 + jit * 0.07;
   t -= smoothstep(0.55, 0.98, lat) * uPolarCaps * 0.3;
@@ -770,6 +783,16 @@ float climateTemp(vec3 dir, float rel, float jit) {
 // deg), dry poles — then continental interiors dry out, coasts stay humid.
 // n = moistNoise(dir)
 float climateMoist(vec3 dir, float cLow, float jit, float n) {
+#ifdef PP_SIM_TERRAIN
+  // rain against evaporation, from the simulated winds; onto the biome
+  // grid's bands (arid below 0.2, seasonal below 0.42 in the simulation).
+  // Rivers water their banks.
+  vec4 sc = simClimate(dir);
+  float m = sc.g;
+  m = m < 0.2 ? m * 1.7 : m < 0.42 ? 0.34 + (m - 0.2) * 1.2727 : 0.62 + (m - 0.42) * 0.655;
+  m += smoothstep(0.25, 0.8, sc.a) * 0.22;
+  return sat(m + n * 0.1 + jit * 0.05);
+#endif
   float latA = asin(clamp(dir.y, -1.0, 1.0));
   float cells = cos(latA * 6.0);
   float interior = smoothstep(0.50, 0.66, cLow);
@@ -790,6 +813,11 @@ vec3 biomeAlbedo(float temp, float moist) {
 
 // polar ice mask (land ice sheets + sea ice), shared with the ocean pass
 float polarIce(vec3 dir, float jit) {
+#ifdef PP_SIM_TERRAIN
+  // the sea freezes where the simulated climate is cold enough
+  float freeze = -4.0 + (uPolarCaps - 0.55) * 18.0;
+  return (1.0 - smoothstep(freeze - 1.2, freeze + 1.2, simSeaTemp(dir) + jit * 2.5)) * step(0.01, uPolarCaps);
+#endif
   float lat = abs(dir.y) + jit * 0.035;
   float edge = 0.985 - uPolarCaps * 0.22 - max(-uTempBias, 0.0) * 0.2;
   return smoothstep(edge - 0.03, edge + 0.03, lat) * step(0.01, uPolarCaps);
@@ -935,6 +963,11 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
   float marsh = 0.0;
   float lat = abs(dir.y);
   float line = uSnowLine * (1.0 - lat * lat * 0.85) - uTempBias * 0.25;   // snow line (below)
+#ifdef PP_SIM_TERRAIN
+  // where the simulated climate reaches -9 C: high on tropical ranges, at
+  // the sea toward the poles (the ice sheets)
+  line = (simSeaTemp(dir) + 9.0) / simLapse() * (uSnowLine / 0.62);
+#endif
   if (uBiomeVariety > 0.0) {
     float v = uBiomeVariety;
     float bw = max(uBandSoftness * 2.0, 0.04);
@@ -979,7 +1012,9 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
   float snow = smoothstep(line - 0.04 - aaR, line + 0.04 + aaR, rel + det * 0.035);
   snow *= 1.0 - smoothstep(0.17, 0.36 + aaR, slope + det * 0.04);
   snow *= 1.0 - smoothstep(1.0, 1.1, uSnowLine);   // >1.1 = no altitude snow
+#ifndef PP_SIM_TERRAIN
   snow = max(snow, polarIce(dir, jit));
+#endif
 
   // bare rock: steep slopes and high ranges above the tree line; the sea
   // undercuts steep shores into bare cliffs

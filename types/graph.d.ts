@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three';
 import type { PlanetParams } from './params';
+import type { SimulationSettings } from './simulation';
 
 export type HeightNodeType = 'currentTerrain' | 'noise3d' | 'constant' | 'mix' | 'remap' | 'heightOutput';
 export interface HeightNode { id: string; type: HeightNodeType; params: Record<string, number | boolean>; [key: string]: unknown }
@@ -13,7 +14,13 @@ export interface HeightGraph {
   [key: string]: unknown;
 }
 /** The applied graph is retained when mode is procedural. */
-export interface TerrainConfiguration { mode: 'procedural' | 'nodes'; graph: HeightGraph | null }
+export interface TerrainConfiguration {
+  /** 'simulated': drawn from the maps given to planet.setSimulation(). */
+  mode: 'procedural' | 'nodes' | 'simulated';
+  graph?: HeightGraph | null;
+  /** Simulated terrain: the settings its maps were simulated from, and their key. */
+  simulation?: Partial<SimulationSettings> & { key?: string };
+}
 export interface GraphDiagnostic { code: string; message: string; nodeId?: string }
 export interface GraphValidation { valid: boolean; diagnostics: GraphDiagnostic[]; order: string[]; activeNodes: string[] }
 export interface TerrainResult { ok: boolean; revision: number; compiled?: boolean; obsolete?: boolean; error?: string; diagnostics?: GraphDiagnostic[] }

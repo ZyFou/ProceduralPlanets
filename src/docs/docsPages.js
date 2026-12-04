@@ -8,12 +8,14 @@ import weather from '../../docs/weather.md?raw';
 import baking from '../../docs/baking.md?raw';
 import addons from '../../docs/addons.md?raw';
 import studioInterop from '../../docs/studio-interop.md?raw';
+import simulation from '../../docs/simulation.md?raw';
 import gettingStartedFr from '../../docs/fr/getting-started.md?raw';
 import embeddingFr from '../../docs/fr/embedding.md?raw';
 import apiFr from '../../docs/fr/api.md?raw';
 import weatherFr from '../../docs/fr/weather.md?raw';
 import bakingFr from '../../docs/fr/baking.md?raw';
 import studioInteropFr from '../../docs/fr/studio-interop.md?raw';
+import simulationFr from '../../docs/fr/simulation.md?raw';
 
 // ============================================================================
 // The documentation's pages. Markdown pages render the repository's
@@ -34,10 +36,11 @@ export const DOCS_PAGES = [
   { id: 'examples', group: 'start', title: 'Examples', component: 'examples', summary: 'Runnable pages that use the package' },
   { id: 'embedding', group: 'guides', title: 'Embedding guide', file: 'embedding', source: embedding, summary: 'Render order, depth, tone mapping, EffectComposer, scale, performance' },
   { id: 'weather', group: 'guides', title: 'Weather', file: 'weather', source: weather, summary: 'Storms, hurricanes, rain fronts and lightning' },
+  { id: 'simulation', group: 'guides', title: 'Simulated terrain', file: 'simulation', source: simulation, summary: 'Plate tectonics, erosion and climate, simulated once and drawn from baked maps' },
   { id: 'addons', group: 'guides', title: 'Addons', file: 'addons', source: addons, summary: 'Optional features fetched on demand: loading, eager bundling, switching off' },
   { id: 'baking', group: 'guides', title: 'Baking and export', file: 'baking', source: baking, summary: 'bakePlanet, glTF and ZIP export' },
   { id: 'studio-interop', group: 'guides', title: 'Studio interop', file: 'studio-interop', source: studioInterop, summary: 'Load studio projects and exports in code' },
-  { id: 'api', group: 'reference', title: 'API reference', file: 'api', source: api, summary: 'Planet, PlanetRenderer, PlanetViewer, bakePlanet, PlanetPass' },
+  { id: 'api', group: 'reference', title: 'API reference', file: 'api', source: api, summary: 'Planet, PlanetRenderer, PlanetViewer, bakePlanet, PlanetPass, simulatePlanet' },
   { id: 'parameters', group: 'reference', title: 'Parameters', component: 'parameters', file: 'parameters', source: parameters, summary: 'Every parameter, with a live preview' },
   { id: 'presets', group: 'reference', title: 'Presets', component: 'presets', file: 'presets', source: presets, summary: 'The built-in looks' },
 ];
@@ -53,6 +56,7 @@ const TRANSLATIONS = {
     weather: weatherFr,
     baking: bakingFr,
     'studio-interop': studioInteropFr,
+    simulation: simulationFr,
   },
 };
 

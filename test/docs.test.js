@@ -70,7 +70,7 @@ describe('documentation translations', () => {
   const pages = DOCS_PAGES.filter((page) => page.file && translationsOf('fr')[page.file]);
 
   it('translates every guide and keeps the English heading outline, so anchors work in both languages', () => {
-    expect(pages.map((page) => page.id).sort()).toEqual(['api', 'baking', 'embedding', 'getting-started', 'studio-interop', 'weather']);
+    expect(pages.map((page) => page.id).sort()).toEqual(['api', 'baking', 'embedding', 'getting-started', 'simulation', 'studio-interop', 'weather']);
     for (const page of pages) {
       const { source, reference } = pageSource(page, 'fr');
       const fr = parseMarkdown(source, reference);

@@ -42,6 +42,21 @@ const fmt = (v) => (Array.isArray(v) ? (v.some((x) => typeof x === 'object') ? J
 
 /** JavaScript that recreates the planet with the procedural-planets package. */
 export function planetCodeSnippet(params, terrain, paint) {
+  if (terrain?.mode === 'simulated') {
+    // the maps travel as a file next to the code (megabytes, not parameters)
+    const snapshot = { app: 'procedural-planets', version: 2, mode: params.mode ?? 'planet', params, terrain: { mode: 'simulated', simulation: terrain.simulation }, ...(paint ? { paint } : {}) };
+    return [
+      "import { Planet, PlanetRenderer } from 'procedural-planets';", '',
+      "// The simulated terrain's maps: download them in the studio (Terrain > Simulation, .ppsim)",
+      "// or run the simulation again with simulatePlanet(terrain.simulation).",
+      "const maps = new Uint8Array(await (await fetch('planet.ppsim')).arrayBuffer());",
+      `const planet = Planet.fromJSON(${JSON.stringify(snapshot, null, 2)}, { simulation: maps });`,
+      'scene.add(planet);', '',
+      'const planets = new PlanetRenderer(renderer);',
+      '// every frame, after renderer.render(scene, camera):',
+      'planets.render(scene, camera);', '',
+    ].join('\n');
+  }
   if (terrain?.graph || paint) {
     const snapshot = { app: 'procedural-planets', version: 2, mode: params.mode ?? 'planet', params, terrain, ...(paint ? { paint } : {}) };
     return [

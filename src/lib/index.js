@@ -10,6 +10,8 @@
 //   PlanetPass      EffectComposer pass wrapping PlanetRenderer
 //   PlanetWeather   planet.weather: regional, timed storms / hurricanes /
 //                   rain / clear skies and lightning
+//   simulatePlanet  plate tectonics + erosion + climate, baked into maps a
+//                   Planet draws (terrain mode 'simulated')
 //   addons          optional features fetched on demand (loadAddon,
 //                   registerAddon, ...): see engine/addons.js
 // ============================================================================
@@ -34,5 +36,9 @@ export {
 export { DEFAULT_STAR_BODY } from '../engine/star.js';
 export { PARAM_DOCS } from './paramDocs.js';
 export * from '../engine/graph/index.js';
+// simulated terrain (terrain.mode 'simulated'): plate tectonics, erosion and
+// climate run once, then drawn from the baked maps (planet.setSimulation)
+// (also on its own, without three.js: procedural-planets/simulation)
+export * from './simulation.js';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.6.0';

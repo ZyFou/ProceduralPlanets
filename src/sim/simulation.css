@@ -1,0 +1,33 @@
+/* Simulated terrain panel */
+.sim-seed { display: flex; align-items: center; gap: 8px; }
+.sim-seed .ctl-label { flex: 1; }
+.sim-seed .ctl-val { width: 110px; }
+.sim-icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-panel-soft); color: var(--text-muted); cursor: var(--cursor-pointer); transition: color .2s ease, border-color .2s ease, background-color .2s ease; }
+.sim-icon-btn:hover:not(:disabled) { color: var(--text-bright); border-color: var(--border-strong); background: var(--bg-hover); }
+.sim-icon-btn:disabled { opacity: .4; cursor: default; }
+.sim-actions { display: flex; align-items: center; gap: 8px; }
+.sim-actions .action-btn { flex: 1; }
+.sim-progress { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 12px; }
+.sim-progress-track { height: 4px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
+.sim-progress-fill { height: 100%; border-radius: 2px; background: var(--accent); transition: width .15s linear; }
+.sim-error { color: #f87171; font-size: 12px; line-height: 1.5; }
+.sim-preview { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel-soft); color: var(--text-bright); font-size: 12px; line-height: 1.5; }
+.sim-timeline { display: flex; align-items: center; gap: 8px; }
+.sim-scrub { flex: 1; min-width: 0; accent-color: var(--accent); }
+.sim-time { color: var(--text-bright); font: 500 12px var(--font); font-variant-numeric: tabular-nums; }
+.sim-layers { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-panel-soft); }
+.sim-layers button { flex: 1; min-width: 0; height: 26px; padding: 0 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); font: 500 11px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: var(--cursor-pointer); transition: color .25s ease; }
+.sim-layers button:hover { color: var(--text-bright); }
+.sim-layers button.active { border-color: var(--border-strong); background: var(--bg-hover); color: var(--text-bright); }
+.sim-layers.has-slider > .sliding-indicator { border-radius: 6px; }
+.sim-map { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; border: 1px solid var(--border-subtle); border-radius: 8px; background: #08143c; image-rendering: auto; }
+.sim-legend { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 11px; }
+.sim-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-left: 6px; }
+.sim-legend i:first-child { margin-left: 0; }
+.sim-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.sim-stat { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: 12px; }
+.sim-stat strong { color: var(--text-bright); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sim-events { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--text-bright); font-size: 12px; }
+.sim-events li { display: flex; gap: 10px; }
+.sim-events li span { flex: none; width: 62px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sim-events li.future { opacity: .4; }

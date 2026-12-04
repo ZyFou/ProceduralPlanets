@@ -25,10 +25,23 @@ describe('package', () => {
   it('declares every runtime export', async () => {
     const entry = read('types/index.d.ts');
     expect(entry).toContain("export * from './graph'");
-    const dts = `${entry}\n${read('types/graph.d.ts')}`;
+    expect(entry).toContain("export * from './simulation'");
+    const dts = `${entry}\n${read('types/graph.d.ts')}\n${read('types/simulation.d.ts')}`;
     const lib = await import('../src/lib/index.js');
     for (const name of Object.keys(lib)) {
       expect(dts, name).toMatch(new RegExp(`export (declare )?(class|function|const) ${name}\\b`));
+    }
+  });
+
+  it('offers the simulation on its own entry point, free of three.js', async () => {
+    const lib = await import('../src/lib/index.js');
+    const sim = await import('../src/lib/simulation.js');
+    expect(Object.keys(sim)).toEqual(expect.arrayContaining(['simulatePlanet', 'runSimulation', 'encodeSimBake', 'decodeSimBake', 'SIM_BIOMES']));
+    for (const name of Object.keys(sim)) expect(lib[name], name).toBe(sim[name]);
+    const dts = read('types/simulation.d.ts');
+    for (const name of Object.keys(sim)) expect(dts, name).toMatch(new RegExp(`export (function|const) ${name}\\b`));
+    for (const file of fs.readdirSync(new URL('../src/engine/sim/', import.meta.url))) {
+      if (file !== 'simTerrainProgram.js') expect(read(`src/engine/sim/${file}`), file).not.toMatch(/from 'three/);
     }
   });
 
@@ -36,6 +49,7 @@ describe('package', () => {
     const pkg = JSON.parse(read('package.json'));
     expect(pkg.exports['.'].import).toBe('./dist/lib/procedural-planets.js');
     expect(pkg.exports['./export'].types).toBe('./types/export.d.ts');
+    expect(pkg.exports['./simulation']).toEqual({ types: './types/simulation.d.ts', import: './dist/lib/simulation.js' });
     expect(pkg.peerDependencies.three).toBeDefined();
     expect(pkg.dependencies.three).toBeUndefined();
   });

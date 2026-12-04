@@ -47,6 +47,8 @@ import { createInitialGraph, compileGraph } from './engine/graph/index.js';
 import { applyTerrainDraft, canEditGraph, terrainDraftState } from './project/terrainDraft.js';
 import { canEditWorkspaceEditor } from './components/nodes/workspaceDocument.js';
 import SlidingIndicator from './components/ui/SlidingIndicator.jsx';
+import { SimulationSession } from './sim/SimulationSession.js';
+import { SIM_SEA_LEVEL } from './engine/sim/simBake.js';
 
 const toHex = (rgb) => `#${rgb.map((c) => Math.round(Math.min(Math.max(c, 0), 1) * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -130,6 +132,14 @@ export default function App({
   const [design, setDesign] = useState({ terrain: { mode: 'procedural', graph: null }, editor: {} });
   const designRef = useRef(design);
   designRef.current = design;
+  // simulated terrains: runs, timeline and the kept planets (see sim/SimulationSession.js)
+  const simulationRef = useRef(null);
+  simulationRef.current ??= new SimulationSession({
+    getPlanet: () => engineRef.current?.planet,
+    onKeep: (simulation) => setDesign((current) => (current.terrain.simulation?.key === simulation.key
+      ? current : { ...current, terrain: { ...current.terrain, simulation } })),
+  });
+  useEffect(() => () => simulationRef.current?.dispose(), []);
   const [nodesOpen, setNodesOpen] = useState(false);
   const [paintState, setPaintState] = useState({ ...DEFAULT_PAINT_STATE });
   const [paintTool, setPaintTool] = useState('sculpt');
@@ -244,6 +254,8 @@ export default function App({
     engine.walker.exit();
     resetHistory();
     engine.planet.cancelTerrainCompilation();
+    simulationRef.current.reset();
+    if (engine.planet.simulation) engine.planet.setSimulation(null);
     const nextDesign = JSON.parse(JSON.stringify({ terrain: project.terrain ?? { mode: 'procedural', graph: null }, editor: project.editor ?? {}, paint: project.paint ?? null }));
     setDesign(nextDesign);
     designRef.current = nextDesign;
@@ -325,7 +337,7 @@ export default function App({
     clearTimeout(history.timer);
     history.timer = setTimeout(endHistoryGroup, HISTORY_GROUP_MS);
     syncHistoryState();
-  }, [params, design.editor, design.terrain.mode, design.paint, endHistoryGroup, syncHistoryState]);
+  }, [params, design.editor, design.terrain.mode, design.terrain.simulation?.key, design.paint, endHistoryGroup, syncHistoryState]);
 
   const applyParams = useCallback((next) => {
     const engine = engineRef.current;
@@ -462,7 +474,17 @@ export default function App({
       }
     }, delay);
     return () => { cancelled = true; clearTimeout(timer); engine.planet.cancelTerrainCompilation(); };
-  }, [booted, project?.id, design.terrain.mode, graphKey, appliedKey, params.seed, params.mode]);
+  }, [booted, project?.id, design.terrain.mode, design.terrain.simulation?.key, graphKey, appliedKey, params.seed, params.mode]);
+
+  // Simulated terrain: the project holds the settings and the key of its
+  // planet; the maps come from the device's cache, or are simulated again.
+  const simulationKey = design.terrain.simulation?.key;
+  useEffect(() => {
+    const session = simulationRef.current;
+    if (!booted || loadedProjectIdRef.current !== project?.id) return;
+    if (design.terrain.mode !== 'simulated' || params.mode !== 'planet') { session.cancel(); session.pause(); return; }
+    session.open(designRef.current.terrain.simulation, { seed: paramsRef.current.seed });
+  }, [booted, project?.id, design.terrain.mode, simulationKey, params.mode]);
 
   const onGraphChange = useCallback((graph, editor, action = {}) => {
     if (action.gesture === 'end') { endHistoryGroup(); return; }
@@ -473,6 +495,19 @@ export default function App({
 
   const onTerrainMode = useCallback((mode) => {
     endHistoryGroup();
+    if (mode === 'simulated') {
+      // The simulation's own sea level; and its relief is to scale (a
+      // continental shelf lies under a hundred metres of water), so the sea
+      // must turn opaque over a shallower depth than on a noise terrain.
+      const patch = { seaLevel: SIM_SEA_LEVEL, waterClarity: Math.min(paramsRef.current.waterClarity, 0.025) };
+      if (Object.entries(patch).some(([key, value]) => Math.abs(paramsRef.current[key] - value) > 1e-6)) {
+        Object.entries(patch).forEach(([key, value]) => engineRef.current?.setParam(key, value));
+        setParams((previous) => ({ ...previous, ...patch }));
+      }
+      setDesign((current) => ({ ...current, terrain: { ...current.terrain, mode } }));
+      setNodesOpen(false);
+      return;
+    }
     setDesign((current) => {
       const graph = current.editor.draftGraph ?? current.terrain.graph ?? createInitialGraph(paramsRef.current);
       return { ...current, terrain: { ...current.terrain, mode }, editor: { ...current.editor, draftGraph: graph } };
@@ -859,6 +894,7 @@ export default function App({
                   terrain={displayedPanel === 'export' ? (engineRef.current?.planet.terrain ?? design.terrain) : design.terrain}
                   paint={engineRef.current?.planet.paint}
                   onTerrainMode={onTerrainMode}
+                  simulation={simulationRef.current}
                   onOpenNodes={() => { setNodesOpen(true); setActivePanel(null); }}
                   onParam={onParam}
                   weather={engineRef.current?.planet.weather}
