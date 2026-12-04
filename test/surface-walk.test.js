@@ -55,10 +55,10 @@ describe('surface walking', () => {
     for (let i = 0; i < 100; i++) walker.step(.05);
     expect(walker.direction.x).toBeGreaterThan(0);
     expect(walker.direction.y).toBeGreaterThan(0);
-    expect(camera.position.length() - planet.getSurfaceRadius(walker.direction)).toBeCloseTo(1.7, 5);
+    expect(camera.position.length() - planet.getSurfaceRadius(walker.direction)).toBeCloseTo(1.7 / planet.params.unitScale, 5);
     expect(camera.up.dot(walker.direction)).toBeCloseTo(1);
     planet.setParam('heightScale', 200); walker.step(0);
-    expect(camera.position.length() - planet.getSurfaceRadius(walker.direction)).toBeCloseTo(1.7, 5);
+    expect(camera.position.length() - planet.getSurfaceRadius(walker.direction)).toBeCloseTo(1.7 / planet.params.unitScale, 5);
     walker.exit(); expect(camera.position.equals(original)).toBe(true); expect(camera.quaternion.equals(orientation)).toBe(true);
     walker.dispose(); planet.dispose();
   });

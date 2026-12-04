@@ -1,6 +1,6 @@
 {
   "name": "procedural-planets",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ZyFou/ProceduralPlanets.git"
@@ -37,6 +37,14 @@
     "./export": {
       "types": "./types/export.d.ts",
       "import": "./dist/lib/export.js"
+    },
+    "./simulation": {
+      "types": "./types/simulation.d.ts",
+      "import": "./dist/lib/simulation.js"
+    },
+    "./addons/trees": {
+      "types": "./types/addons/trees.d.ts",
+      "import": "./dist/lib/addons/trees.js"
     },
     "./package.json": "./package.json"
   },

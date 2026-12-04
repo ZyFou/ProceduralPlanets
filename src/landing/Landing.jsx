@@ -42,6 +42,7 @@ import AuthPage from '../auth/AuthPage.jsx';
 import ProfilePage from '../auth/ProfilePage.jsx';
 import AdminDashboard from '../admin/AdminDashboard.jsx';
 import ConfidentialityPage from '../legal/ConfidentialityPage.jsx';
+import AddonsPage from '../addons/AddonsPage.jsx';
 import CommunityPage from '../project/CommunityPage.jsx';
 import ProjectLibrary from '../project/ProjectLibrary.jsx';
 import { projectApi } from '../project/projectApi.js';
@@ -54,7 +55,7 @@ import MatrixButton from '../components/matrix/MatrixButton.jsx';
 const DocsPage = lazy(() => import('../docs/DocsPage.jsx'));
 
 const AUTH_VIEWS = new Set(['login', 'register']);
-const HASH_VIEWS = new Set(['login', 'register', 'profile', 'community', 'admin', 'confidentiality', 'docs']);
+const HASH_VIEWS = new Set(['login', 'register', 'profile', 'community', 'admin', 'confidentiality', 'docs', 'addons']);
 const VISIBILITY_ICONS = { private: Lock, unlisted: Eye, public: Globe2 };
 const BODY_LABELS = { planet: 'Planet', gas: 'Gas', star: 'Star' };
 
@@ -356,7 +357,7 @@ export default function Landing({
     : view === 'profile' ? ' lp--profile'
       : view === 'community' ? ' lp--community'
         : view === 'admin' ? ' lp--admin'
-          : view === 'confidentiality' ? ' lp--legal'
+          : view === 'confidentiality' || view === 'addons' ? ' lp--legal'
             : view === 'docs' ? ' lp--docs' : '';
 
   return (
@@ -388,6 +389,7 @@ export default function Landing({
             <button type="button" className={view === 'templates' ? 'active' : ''} onClick={() => openTemplates('Planet')}>{translate("Templates")}</button>
             <button type="button" className={view === 'community' ? 'active' : ''} onClick={() => showView('community')}>{translate("Community")}</button>
             <button type="button" className={view === 'docs' ? 'active' : ''} onClick={() => showView('docs')}>{translate("Docs")}</button>
+            <button type="button" className={view === 'addons' ? 'active' : ''} onClick={() => showView('addons')}>{translate("Addons")}</button>
             <a href="https://www.npmjs.com/package/procedural-planets" target="_blank" rel="noopener noreferrer">{translate("Package")}</a>
             <a href={PROCEDURAL_TERRAINS_URL} target="_blank" rel="noopener noreferrer">Procedural Terrains <ExternalLink size={12} aria-hidden="true" /></a>
           </nav>
@@ -429,6 +431,7 @@ export default function Landing({
             {view === 'community' && <CommunityPage onBack={() => showView('projects')} onOpen={onOpen} ready={!exiting} />}
             {view === 'admin' && user?.role === 'admin' && <AdminDashboard user={user} onBack={goHome} />}
             {view === 'confidentiality' && <ConfidentialityPage onBack={goHome} />}
+            {view === 'addons' && <AddonsPage onBack={goHome} />}
             {view === 'docs' && (
               <Suspense fallback={<div className="lp-docs-loading" role="status">{translate("Loading documentation…")}</div>}>
                 <DocsPage onOpenInStudio={onOpenParams} />
@@ -531,29 +534,30 @@ export default function Landing({
                 </MatrixButton>
               </section>
             )}
-          </div>
 
-          <footer className="lp-footer">
-            <div className="lp-footer-main">
-              <div className="lp-footer-identity">
-                <button type="button" className="lp-footer-brand" onClick={goHome} title={translate("Return to home")}>
-                  <Logo size={20} /><strong>{APP_NAME}</strong>
-                </button>
-                <span>© {new Date().getFullYear()} {translate("Open source software.")}</span>
+            <footer className="lp-footer">
+              <div className="lp-footer-main">
+                <div className="lp-footer-identity">
+                  <button type="button" className="lp-footer-brand" onClick={goHome} title={translate("Return to home")}>
+                    <Logo size={20} /><strong>{APP_NAME}</strong>
+                  </button>
+                  <span>© {new Date().getFullYear()} {translate("Open source software.")}</span>
+                </div>
+                <div className="lp-footer-socials">
+                  <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open GitHub repository")} title="GitHub"><Github size={16} aria-hidden="true" /></a>
+                  <a href={AUTHOR_PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open portfolio")} title={translate("Open portfolio")}><Globe2 size={16} aria-hidden="true" /></a>
+                  <a href={`mailto:${AUTHOR_EMAIL}`} aria-label={translate("Email {0}", { 0: AUTHOR_EMAIL })} title={translate("Email")}><Mail size={16} aria-hidden="true" /></a>
+                </div>
               </div>
-              <div className="lp-footer-socials">
-                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open GitHub repository")} title="GitHub"><Github size={16} aria-hidden="true" /></a>
-                <a href={AUTHOR_PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" aria-label={translate("Open portfolio")} title={translate("Open portfolio")}><Globe2 size={16} aria-hidden="true" /></a>
-                <a href={`mailto:${AUTHOR_EMAIL}`} aria-label={translate("Email {0}", { 0: AUTHOR_EMAIL })} title={translate("Email")}><Mail size={16} aria-hidden="true" /></a>
-              </div>
-            </div>
-            <nav className="lp-footer-links" aria-label={translate("Footer navigation")}>
-              <button type="button" onClick={() => showView('docs')}>{translate("Docs")}</button>
-              <a href="https://www.npmjs.com/package/procedural-planets" target="_blank" rel="noopener noreferrer">{translate("Package")}</a>
-              <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">{translate("Source")} <ExternalLink size={12} aria-hidden="true" /></a>
-              <button type="button" onClick={() => showView('confidentiality')}>{translate("Confidentiality")}</button>
-            </nav>
-          </footer>
+              <nav className="lp-footer-links" aria-label={translate("Footer navigation")}>
+                <button type="button" onClick={() => showView('docs')}>{translate("Docs")}</button>
+                <button type="button" onClick={() => showView('addons')}>{translate("Addons")}</button>
+                <a href="https://www.npmjs.com/package/procedural-planets" target="_blank" rel="noopener noreferrer">{translate("Package")}</a>
+                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">{translate("Source")} <ExternalLink size={12} aria-hidden="true" /></a>
+                <button type="button" onClick={() => showView('confidentiality')}>{translate("Confidentiality")}</button>
+              </nav>
+            </footer>
+          </div>
         </main>
       </div>
 

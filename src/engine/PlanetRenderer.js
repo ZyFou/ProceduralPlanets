@@ -3,6 +3,10 @@ import { PlanetPipeline, setEmbedBlending, EMBED_GLSL, TONEMAP_GLSL } from './Pl
 import { ProgramWarmer } from './ProgramWarmer.js';
 import { ImpostorAtlas, impostorFragment } from './Impostors.js';
 import { fitPlanetCamera } from './planetCamera.js';
+import { forestInReach } from './forest/forestUniforms.js';
+
+// the trees addon is fetched within this many tree draw distances of the ground
+const FOREST_PRELOAD = 4;
 
 // ============================================================================
 // PlanetRenderer — draws Planet objects with an existing THREE.WebGLRenderer.
@@ -279,11 +283,17 @@ export class PlanetRenderer {
       if (mode !== 'star') add(passes.lutMat, true);
       if (mode === 'planet') {
         const clouds = all || frame.clouds;
+        const v2 = all || frame.cloudModel === 'v2';
         if (clouds || planet.uniforms.uCloudShadowStr.value > 0) {
           add(passes.weatherMat, true);
           if (!pipe._noiseBaked) add(pipe.noiseMat, true);
+          if (v2 && !pipe._noiseV2Baked) { add(pipe.noiseV2Mat, true); add(pipe.weatherV2Mat, true); }
         }
-        if (clouds) add(passes.cloudMat, true);
+        if (clouds) {
+          if (all || !v2) add(passes.cloudMat, true);
+          if (v2) add(passes.cloudV2Mat, true);
+        }
+        if (all || frame.water) add(passes.shoreMat, true);
       }
     }
     const bloom = all || frame.bloom > 0.001;
@@ -335,7 +345,9 @@ export class PlanetRenderer {
     const camDist = fitPlanetCamera(planet, camera, px);
     const camLocal = _v.setFromMatrixPosition(px.matrixWorld);
 
+    planet.world.boundsKey = `${frame.terrainKey}|${planet.paintLayers.texture?.version ?? 0}|${planet.params.heightScale}|${planet.params.radius}`;
     if (planet.world.group.visible) planet.world.update(camLocal, px);
+    this._updateForest(planet, camLocal, px, frame);
     planet.weather._setCamera(planet.uniforms, camLocal);
 
     // ---- embed uniforms
@@ -381,6 +393,23 @@ export class PlanetRenderer {
       rect,
       setHostScissor: (rc) => this._setHostScissor(target, rc),
     }, target);
+  }
+
+  // Trees: placed and culled for this camera; their programs compile in the
+  // background (no trees until they are ready, never a stall). The forest
+  // comes with the "trees" addon, fetched when the camera first nears a
+  // planet with trees (FOREST_PRELOAD x the draw distance: it is ready by the
+  // time the first trees would show).
+  _updateForest(planet, camLocal, camera, frame) {
+    let forest = planet.forest;
+    const wanted = frame.mode === 'planet' && planet._forestConfig?.enabled;
+    if (!forest && wanted && forestInReach(planet.uniforms, camLocal, FOREST_PRELOAD)) forest = planet._ensureForest();
+    if (!forest) return;
+    if (!wanted || !forest.config.enabled) { forest.group.visible = false; return; }
+    forest.setTerrain(planet.world.templateMaterials[0], planet._terrainProgram);
+    const ready = this.warmer.ensure(forest.materials.map((material) => ({ material, offscreen: true }))).ready;
+    const key = `${frame.terrainKey}|${planet.paintLayers.texture?.version ?? 0}`;
+    forest.update(this.renderer, camLocal, camera, key, ready);
   }
 
   // ---------------------------------------------------------------- impostors
@@ -508,6 +537,8 @@ export class PlanetRenderer {
     cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
 
     if (planet.world.group.visible) planet.world.update(local, cam);
+    // a distant capture holds no trees (they are drawn within a few km)
+    if (planet.forest) planet.forest.group.visible = false;
     planet.uniforms.uRainCam.value = 0;
 
     const e = pipe.embed;
@@ -732,6 +763,16 @@ export class PlanetRenderer {
         const total = pipe.noiseRT.depth + pipe.erosionRT.depth;
         while (!gpu(() => pipe.bakeNoiseSlice(32))) {
           report('noise', pipe._noiseVol * pipe.noiseRT.depth + pipe._noiseLayer, total);
+          await nextFrame();
+        }
+      }
+      // Clouds V2 volumes, only when a planet uses them
+      const needsV2 = items.some(({ planet }) => planet.params.mode === 'planet' && planet.params.cloudModel === 'v2'
+        && (planet.params.cloudsEnabled || planet.uniforms.uCloudShadowStr.value > 0));
+      if (needsV2) {
+        const total = pipe.noiseV2RT.depth + pipe.weatherV2RT.depth;
+        while (!gpu(() => pipe.bakeNoiseV2Slice(8))) {
+          report('noise', pipe._noiseV2Vol * pipe.noiseV2RT.depth + pipe._noiseV2Layer, total);
           await nextFrame();
         }
       }

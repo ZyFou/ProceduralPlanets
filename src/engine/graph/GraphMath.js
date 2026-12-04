@@ -11,6 +11,7 @@ export const scale = (a, k) => mul(a, k);
 export const mix = (a, b, t) => add(scale(a, 1 - t), scale(b, t));
 export const clampD = (a, low = 0, high = 1) => a.v <= low ? dual(low) : a.v >= high ? dual(high) : a;
 const absD = a => a.v < 0 ? scale(a, -1) : a;
+const sqrtD = a => { const v = Math.sqrt(Math.max(a.v, 0)); return dual(v, a.g.map(g => g * 0.5 / Math.max(v, 1e-9))); };
 const positive = a => a.v > 0 ? a : dual(0);
 const smooth = (low, high, a) => { const t = clampD(scale(sub(a, low), 1 / (high - low))); return mul(mul(t, t), sub(3, scale(t, 2))); };
 const offset = (p, a) => p.map((x, i) => add(x, Array.isArray(a) ? a[i] : a));
@@ -53,8 +54,10 @@ export function fbmD(p, params) {
 function ridgedD(p, params) {
   let q = p, sum = dual(0), amp = 0.5, norm = 0, weight = dual(1);
   for (let i = 0; i < params.octaves; i++) {
-    const r = sub(1, absD(noiseD(q))), sw = mul(mul(r, r), weight);
-    sum = add(sum, scale(sw, amp)); norm += amp; weight = clampD(scale(sw, 2));
+    // ridged broad octaves, plain fine ones (RIDGED_OCT in noiseGLSL.js)
+    const n = noiseD(q), an = sqrtD(add(mul(n, n), 0.0036)), r = sub(1, add(an, -0.06));
+    const sw = mul(i < 3 ? mul(r, r) : add(0.52, scale(n, 0.9)), weight);
+    sum = add(sum, scale(sw, amp)); norm += amp; const wr = clampD(scale(sw, 2)); weight = mul(wr, sub(2, wr));
     amp *= params.persistence; q = rotScale(q, params.lacunarity);
   }
   return scale(sum, 1 / Math.max(norm, 1e-5));
@@ -87,7 +90,9 @@ export function classicD(direction, params, seed) {
   if (land.v > 0 && params.ridge > 0) {
     const belt = sub(1, scale(absD(noiseD(offset(frequency(q, 0.55), [5.3, 1.7, 9.1]))), 4.5));
     const beltW = add(0.12, scale(smooth(0.15, 0.9, belt), 0.88));
-    const mt = scale(positive(sub(ridgedD(offset(frequency(q, params.mountainScale), 7.7), params), 0.62)), 3.3);
+    // the ridges see 35% of the warp (RIDGE_WARP in noiseGLSL.js)
+    const pr = point.map((v, i) => add(v, scale(sub(q[i], v), 0.35)));
+    const mt = scale(positive(sub(ridgedD(offset(frequency(pr, params.mountainScale), 7.7), params), 0.70)), 4.4);
     height = add(height, scale(mul(mul(mul(mt, mt), land), beltW), params.ridge * 0.8));
     mtn = clampD(mul(mul(mt, land), beltW)).v;
   }

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+const _fitV = new THREE.Vector3();
+const _fitM = new THREE.Matrix4();
 import { Planet } from './Planet.js';
 import { PlanetRenderer } from './PlanetRenderer.js';
 import { RenderUpscaler } from './RenderUpscaler.js';
@@ -114,7 +117,7 @@ export class PlanetViewer {
    */
   async prepare(options = {}) {
     this._applyControlLimits();
-    if (!this.walker?.active) this.controls?.update();
+    if (!this.walker?.active) { this._fitControls(); this.controls?.update(); }
     await this.planetRenderer.prepare(this.planet, this.camera, options);
     for (let i = 0; i < 240 && !this._disposed; i++) {
       this._renderFrame(0);
@@ -175,6 +178,40 @@ export class PlanetViewer {
     const p = this.planet.params;
     this.controls.minDistance = p.radius + p.heightScale * 2.2;
     this.controls.maxDistance = p.radius * 12;
+    this._fitControls();
+  }
+
+  // Close to the surface: the camera may come down to just above the ground
+  // under it (treetop height), and zooming / orbiting slow down with the
+  // altitude so each wheel step or drag moves a share of the height instead
+  // of a share of the planet.
+  _fitControls() {
+    const c = this.controls;
+    const planet = this.planet;
+    if (!c || !planet || !planet.params) return;
+    const p = planet.params;
+    const far = p.heightScale * 2.2;
+    if (p.mode !== 'planet' || typeof planet.getSurfaceRadius !== 'function') {
+      c.minDistance = p.radius + far;
+      c.zoomSpeed = 1;
+      c.rotateSpeed = 1;
+      return;
+    }
+    planet.updateMatrixWorld?.();
+    const local = _fitV.copy(this.camera.position);
+    if (planet.matrixWorld) local.applyMatrix4(_fitM.copy(planet.matrixWorld).invert());
+    const dist = local.length();
+    if (!(dist > 0)) return;
+    const dir = local.divideScalar(dist);
+    let ground = planet.getSurfaceRadius(dir);
+    if (p.waterEnabled) ground = Math.max(ground, p.radius + p.seaLevel * p.heightScale);
+    // a few tree heights of clearance (metres through unitScale)
+    const clearance = Math.max(60 / Math.max(p.unitScale ?? 100, 1e-6), p.radius * 2e-6);
+    c.minDistance = Math.min(p.radius + far, ground + clearance);
+    const alt = Math.max(dist - ground, clearance);
+    const k = Math.min(1, alt / far);
+    c.zoomSpeed = Math.max(0.01, k);
+    c.rotateSpeed = Math.max(0.002, k);
   }
 
   start() {
@@ -221,7 +258,7 @@ export class PlanetViewer {
   /** One manual frame (no clock advance) — e.g. when rAF is frozen. */
   renderOnce() {
     this._resize();
-    if (!this.walker?.active) this.controls?.update();
+    if (!this.walker?.active) { this._fitControls(); this.controls?.update(); }
     this._renderFrame(0);
   }
 
@@ -267,7 +304,7 @@ export class PlanetViewer {
     if (this._disposed) return;
     const dt = Math.min(this._clock.getDelta(), 0.05);
     this._applyControlLimits();
-    if (!this.walker?.active) this.controls?.update();
+    if (!this.walker?.active) { this._fitControls(); this.controls?.update(); }
     this._resize();
     this._renderFrame(dt);
 

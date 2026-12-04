@@ -55,7 +55,7 @@ as the studio export. You can store it, send it, and restore it with
 ## Height node graphs
 
 Terrain source and body type are separate. `params.mode` selects Planet, Gas or
-Star; `terrain.mode` selects `procedural` or `nodes`. Switching body type retains
+Star; `terrain.mode` selects `procedural`, `nodes` or `simulated`. Switching body type retains
 the terrestrial graph. Nodes evaluate a height field on normalized local sphere
 directions; the final height is clamped to `[0, 1]` and the surface radius is
 `radius + height * heightScale`.
@@ -95,6 +95,25 @@ projects retain both applied graphs and drafts within the existing 1 MB limit.
 
 The [standalone example](../examples/node-graph.html) demonstrates construction,
 serialization and switching between procedural and node terrain through the public API.
+
+## Simulated terrain
+
+A planet in the studio's **Simulated** terrain mode stores the settings of
+its simulation in `terrain.simulation` (`{ ...settings, key }`). Its maps are
+megabytes, not parameters: they are kept on the device, not in the project or
+the preset JSON. The download button of the Simulation section saves them as
+a `.ppsim` file, which the package loads as is:
+
+```js
+import { Planet, SIM_SEA_LEVEL } from 'procedural-planets';
+
+const maps = await (await fetch('planet.ppsim')).arrayBuffer();
+const planet = new Planet({ seaLevel: SIM_SEA_LEVEL, terrain: { mode: 'simulated' }, simulation: maps });
+```
+
+**Use in code** writes this loading code with the planet's snapshot. Without
+the file, `simulatePlanet(terrain.simulation)` computes the same maps again.
+See [simulated terrain](simulation.md).
 
 ## Paint authoring
 

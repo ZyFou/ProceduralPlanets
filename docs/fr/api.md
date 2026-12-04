@@ -10,7 +10,7 @@ import { createPlanetArchive, downloadPlanetArchive, exportPlanetGLB, toGLB } fr
 ```
 
 Les déclarations TypeScript sont fournies avec le package (`types/index.d.ts`,
-`types/export.d.ts`). Chaque paramètre est typé dans l’interface
+`types/export.d.ts`, `types/simulation.d.ts`). Chaque paramètre est typé dans l’interface
 `PlanetParams`.
 
 ---
@@ -30,6 +30,8 @@ objet. Il est dessiné par un `PlanetRenderer`, pas par `renderer.render()`.
 | `params` | objet | Un objet de paramètres complet (par exemple issu du studio). Les clés à plat le remplacent |
 | `lightSource` | `Object3D \| Vector3 \| null` | Voir [`lightSource`](#lightsource) |
 | `starShader` | chaîne | Corps GLSL personnalisé de `starSurface()` (étoiles) |
+| `terrain` | objet | D’où vient le relief : `{ mode: 'procedural' }` (bruit, par défaut), `{ mode: 'nodes', graph }` ([graphes de nœuds de hauteur](studio-interop.md#height-node-graphs)) ou `{ mode: 'simulated', simulation? }` ([terrain simulé](#simulated-terrain)) |
+| `simulation` | bake, octets ou `null` | Les cartes d’un terrain simulé, comme pour [`setSimulation()`](#simulated-terrain) |
 | `name` | chaîne | `Object3D.name` |
 | *tout paramètre* | | `seed`, `radius`, `seaLevel`, … ([parameters.md](../parameters.md)) |
 
@@ -43,6 +45,8 @@ sont ignorées avec un avertissement.
 |---|---|
 | `planetType` | `'terrestrial' \| 'gas' \| 'star'` (lecture seule ; `Object3D.type` vaut `'Planet'`) |
 | `params` | Les paramètres courants, entièrement résolus. À traiter en lecture seule : utilisez `set()` |
+| `terrain` | Une copie détachée de la configuration de terrain appliquée : `{ mode, graph?, simulation? }` (lecture seule ; utilisez `setTerrain()`) |
+| `simulation` | L’image ou le bake dont un terrain simulé est tiré, ou `null` (lecture seule ; utilisez `setSimulation()`) |
 | `lightSource` | La provenance de la lumière du soleil (ci-dessous) |
 | `time` | Horloge des shaders en secondes (vagues, écoulement gazeux, surface stellaire) |
 | `cloudTime` | Horloge intégrée des nuages |
@@ -69,14 +73,17 @@ sont ignorées avec un avertissement.
 | `applyPreset(name, { setType = true })` | Applique un préréglage. Un préréglage tellurique réinitialise d’abord toutes les clés telluriques (la graine est conservée). Un préréglage gazeux ou stellaire réinitialise son propre domaine. Change le type d’astre sauf avec `setType: false` |
 | `randomizeSeed()` | Nouvelle graine aléatoire ; la renvoie |
 | `setStarShader(glsl, renderer?)` | Remplace la fonction de surface de l’étoile. Avec un renderer, ou après le premier rendu, sa compilation est d’abord vérifiée. Renvoie `{ ok, error? }` |
+| `setTerrain(terrain, { renderer? })` | `Promise` : change la source du terrain (`procedural`, `nodes`, `simulated`). Avec un renderer, la compilation des nouveaux shaders est d’abord vérifiée. Se résout avec `{ ok, revision, error?, diagnostics? }` ; un candidat en échec conserve le terrain précédent |
+| `setTerrainGraph(graph, { renderer? })` | `Promise` : `setTerrain({ mode: 'nodes', graph })` |
+| `setSimulation(data)` | Donne ses cartes à un terrain simulé : un bake, ses octets encodés (`Uint8Array` / `ArrayBuffer`), une image clé de la chronologie, ou `null` pour un monde océan vide. Les cartes sont remplacées sur place, aucun shader n’est recompilé. Renvoie `this` |
 | `getSurfaceRadius(localDir)` | Rayon du terrain le long d’une direction locale (copie CPU du champ de hauteur de base) |
 | `getSurfacePoint(localDir, target?)` | Point **en espace monde** sur le terrain ou la mer le long d’une direction locale |
 | `raycast(raycaster, intersects)` | Prise en charge de `THREE.Raycaster` (une sphère à `surfaceRadius`) |
 | `update(delta)` | Avance les horloges. `PlanetRenderer` l’appelle sauf si `autoUpdate` est désactivé |
 | `transition(patch, { duration })` | Fait glisser les paramètres numériques / couleurs vers de nouvelles valeurs en `duration` secondes de temps planétaire. Les clés qui reconstruisent / recalculent et les nombres changent immédiatement. Renvoie `this` |
 | `addEventListener('lightning', fn)` | Chaque éclair : `{ position (monde), direction (locale), intensity, ground, system }` |
-| `serialize()` | `{ app, version, mode, params }`, la même forme que le `planet_preset.json` du studio |
-| `clone()` / `copy(source)` | Clone d’Object3D, y compris les paramètres, la source de lumière et le shader d’étoile |
+| `serialize()` | `{ app, version, mode, params, terrain, paint }`, la même forme que le `planet_preset.json` du studio. Les cartes d’un terrain simulé n’en font pas partie |
+| `clone()` / `copy(source)` | Clone d’Object3D, y compris les paramètres, le terrain, les cartes de simulation, la source de lumière et le shader d’étoile |
 | `dispose()` | Libère les ressources GPU de la planète |
 | `setParam(key, value)` | Modificateur bas niveau d’une seule clé, **sans validation** (utilisé par l’interface du studio) |
 
@@ -220,6 +227,91 @@ contient les paramètres pré-calculés.
 `PlanetRenderer` (`output` vaut `'linear'` par défaut), ou `{ planetRenderer }`
 pour en réutiliser un. Placez-la juste après la `RenderPass` et terminez la
 chaîne par une `OutputPass`. Voir le [guide d’intégration](embedding.md#effectcomposer).
+
+---
+
+## Terrain simulé
+
+Le relief et le climat d’une planète tellurique peuvent venir d’une simulation
+de son histoire : tectonique des plaques, érosion par les rivières, vents et
+pluie. La simulation tourne une fois et produit un jeu de cartes, le **bake**,
+dont est tirée une `Planet` en `terrain.mode: 'simulated'`. Le guide se trouve
+dans [simulation.md](simulation.md).
+
+Tout ce que contient cette section est aussi exporté par
+`procedural-planets/simulation`, un point d’entrée sans three.js ni moteur,
+pour un Web Worker ou Node.js (types dans `types/simulation.d.ts`).
+
+```js
+import {
+  simulatePlanet, runSimulation, normalizeSimSettings, simulationKey,
+  encodeSimBake, decodeSimBake, frameBiomes,
+  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION,
+} from 'procedural-planets';
+
+const result = await simulatePlanet({ seed: 42, plates: 12, duration: 600 }, {
+  onProgress: ({ phase, progress, t }) => console.log(phase, progress, t),
+  onFrame: (frame) => planet.setSimulation(frame),
+});
+planet.setSimulation(result.bake);
+```
+
+### Fonctions
+
+| Fonction | Description |
+|---|---|
+| `simulatePlanet(settings?, options?)` | `Promise<{ bake, encoded, events } \| null>` : lance une simulation sur le fil appelant, par courtes tranches. Options : `onProgress({ phase, progress, t })`, `onFrame(frame)` (les images clés de la chronologie), `signal` (un `AbortSignal` ; la promesse se résout alors avec `null`), `sliceMs` (`24` par défaut, le temps travaillé avant de rendre la main à la page), `encode` (`true` par défaut ; `false` saute la compression et donne `encoded: null`) |
+| `runSimulation(settings?, { encode = true })` | La même simulation sous forme de générateur synchrone, sans dépendance à three.js ni au DOM : à dérouler dans un Web Worker. Produit `{ type: 'progress', phase, progress, t }`, `{ type: 'frame', frame }`, puis `{ type: 'done', bake, encoded, events }` |
+| `normalizeSimSettings(input?)` | Un objet de réglages complet et borné. Les clés inconnues sont retirées |
+| `simulationKey(input?)` | Une chaîne qui identifie le résultat de ces réglages (`sim1-…`) : mêmes clés, mêmes planètes. À utiliser comme clé de cache |
+| `encodeSimBake(bake)` | Compresse un bake ou une image clé en un seul `Uint8Array` (sans perte ; environ 1 Mo en qualité `standard`) |
+| `decodeSimBake(bytes)` | Le bake retrouvé à partir de ses octets (`Uint8Array` ou `ArrayBuffer`). Lève une erreur si les données ne sont pas un bake |
+| `frameBiomes(frame)` | `Uint8Array` : un biome par texel, comme indice dans `SIM_BIOMES` |
+
+### Réglages
+
+| Clé | Défaut | Plage | Signification |
+|---|---|---|---|
+| `seed` | `1337` | entier | Tout en découle |
+| `plates` | `12` | 4 – 24 | Plaques tectoniques au départ |
+| `duration` | `600` | 50 – 3000 | Temps simulé, en millions d’années |
+| `land` | `0.3` | 0.08 – 0.7 | Part de la surface au-dessus de la mer |
+| `plateSpeed` | `1` | 0.3 – 2.5 | 1 = les plaques de la Terre |
+| `erosion` | `1` | 0 – 2.5 | Force des rivières et de l’altération |
+| `temperature` | `0` | −25 – 25 | Décalage global, en degrés C |
+| `rainfall` | `1` | 0.2 – 2.5 | 1 = les précipitations moyennes de la Terre |
+| `quality` | `'standard'` | `'draft'`, `'standard'`, `'high'` | Résolution des plaques et des cartes |
+
+### Images et bakes
+
+Une image est un jeu de cartes latitude / longitude de `width` × `height`
+texels (ligne 0 au pôle sud, colonne 0 à la longitude −180°), au temps simulé
+`t` (en millions d’années) :
+
+| Champ | Type | Contenu |
+|---|---|---|
+| `elevation` | `Int16Array` | km × 2000, niveau de la mer à 0 |
+| `ruggedness` | `Uint8Array` | À quel point la croûte est plissée |
+| `climate` | `Uint8Array` (RGBA) | Température au niveau de la mer, indice d’humidité, continentalité, force des rivières |
+| `precip` | `Uint8Array` | Précipitations, codées en racine carrée |
+| `plates` | `Uint8Array` | Identifiant de plaque |
+| `boundaries` | `Uint8Array` | 0 aucune, 1 convergente, 2 divergente, 3 transformante |
+| `stats` | objet | `{ land, ice, peak, deep, meanTemp, landRain, plates }` : parts de la surface, km, °C, mm par an |
+
+Un bake est la dernière image en pleine résolution, avec en plus `key` (sa
+`simulationKey`), `settings` et `events` : `{ t, type, plates }`, où `type`
+vaut `'collision'`, `'rift'` ou `'subducted'`.
+
+### Constantes
+
+| Export | Description |
+|---|---|
+| `SIM_DEFAULTS` | Les réglages par défaut (figés) |
+| `SIM_QUALITY` | Par qualité : `{ tect, fine, frames }`, la résolution par face de cube des plaques et du relief, et le nombre d’images clés. Les cartes font `4 × fine` par `2 × fine` texels |
+| `SIM_BIOMES` | Les biomes : `{ id, label, color: [r, g, b] }` (0–255), indexés par `frameBiomes()` |
+| `SIM_SEA_LEVEL` | `0.4` : le paramètre `seaLevel` qu’attend une planète simulée |
+| `SIM_KM_RANGE` | `15` : kilomètres de relief par unité de hauteur au-dessus de la mer |
+| `SIM_VERSION` | Version du modèle de simulation, incluse dans chaque `simulationKey` |
 
 ---
 

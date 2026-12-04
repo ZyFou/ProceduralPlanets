@@ -9,9 +9,11 @@ import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PlanetParams, ResolvedPlanetParams, ColorInput } from './params';
 import type { HeightGraph, TerrainConfiguration, TerrainResult } from './graph';
+import type { SimulationFrame } from './simulation';
 
 export type { PlanetParams, ResolvedPlanetParams, ColorInput };
 export * from './graph';
+export * from './simulation';
 
 /** Public body types. */
 export type PlanetType = 'terrestrial' | 'gas' | 'star';
@@ -163,6 +165,8 @@ export interface PlanetOptions extends PlanetParams {
   params?: PlanetParams;
   /** Terrestrial height generation source. Retained when displaying Gas or Star. */
   terrain?: TerrainConfiguration;
+  /** Maps of a simulated terrain (see Planet.setSimulation). */
+  simulation?: SimulationFrame | Uint8Array | ArrayBuffer | null;
   paint?: SerializedPlanetPaint | null;
   /**
    * Light direction: an Object3D (a Planet star, a DirectionalLight, any object: the
@@ -259,6 +263,15 @@ export class Planet extends Object3D {
   /** Validate and atomically apply a graph. Failed candidates retain the previous terrain. */
   setTerrainGraph(graph: HeightGraph, options?: { renderer?: WebGLRenderer | null }): Promise<TerrainResult>;
   setTerrain(terrain: TerrainConfiguration, options?: { renderer?: WebGLRenderer | null }): Promise<TerrainResult>;
+  /**
+   * The maps a simulated terrain (terrain.mode 'simulated') is drawn from: a bake
+   * (from simulatePlanet / decodeSimBake, or the bytes of encodeSimBake), a timeline
+   * keyframe, or null for an empty ocean world. Swapping maps never recompiles a shader.
+   * Not part of serialize(): store the encoded bake next to it.
+   */
+  setSimulation(data: SimulationFrame | Uint8Array | ArrayBuffer | null): this;
+  /** The frame / bake given to setSimulation(), or null. */
+  readonly simulation: SimulationFrame | null;
   /** Ignore any pending shader compilation candidate. */
   cancelTerrainCompilation(): void;
 
@@ -286,6 +299,11 @@ export class Planet extends Object3D {
   serialize(): SerializedPlanet;
   /** From a studio export / project / parameter object (older studio params are migrated). */
   static fromJSON(json: string | SerializedPlanet | LegacySerializedPlanet | PlanetProjectDocument | { params: PlanetParams; terrain?: TerrainConfiguration; paint?: SerializedPlanetPaint | null } | PlanetParams, options?: PlanetOptions): Planet;
+  /**
+   * Load the addons this planet's params ask for (the trees addon when
+   * `treesEnabled`) now, instead of when the camera first gets close.
+   */
+  loadAddons(): Promise<this>;
   /** Free the planet's GPU resources. */
   dispose(): void;
 }
@@ -504,3 +522,33 @@ export function validateParams(patch: Record<string, unknown>): { params: Planet
 export function normalizeParam(key: string, value: unknown): { ok: boolean; value?: unknown; reason?: 'unknown' | 'invalid' };
 export function resolvePlanetParams(options?: PlanetOptions): ResolvedPlanetParams;
 export function migrateParams(params: PlanetParams, presetKey?: TerrestrialPresetName, modePreset?: Partial<Record<PlanetMode, string>>): PlanetParams;
+
+// ---------------------------------------------------------------- addons
+/** Built-in addon names. */
+export type AddonName = 'trees';
+export type AddonStatus = 'idle' | 'loading' | 'ready' | 'error';
+/** An optional feature fetched on demand (see docs/addons.md). */
+export interface Addon {
+  readonly name: string;
+  /** One-time setup (generated models / textures), awaited before the addon is used. */
+  prepare?(): Promise<unknown>;
+  [key: string]: unknown;
+}
+/** Names of the built-in addons. */
+export const ADDONS: readonly AddonName[];
+/** Fetch and prepare a built-in addon (once; later calls share the promise). */
+export function loadAddon(name: AddonName): Promise<Addon>;
+/** Install an addon imported eagerly, e.g. `TreesAddon` from `procedural-planets/addons/trees`. */
+export function registerAddon(addon: Addon): Promise<Addon>;
+/** The addon if it is loaded and prepared, else null. */
+export function getAddon(name: string): Addon | null;
+export function addonStatus(name: string): AddonStatus;
+/** Whether an addon is switched on (all are by default). */
+export function isAddonEnabled(name: string): boolean;
+/**
+ * Switch an addon on or off. Off: it is never fetched and planets stop drawing
+ * what it adds (their params are left untouched). On does not fetch it by itself.
+ */
+export function setAddonEnabled(name: string, enabled: boolean): void;
+/** Listen to addon status and enabled changes. Returns an unsubscribe function. */
+export function onAddonChange(listener: (name: string, status: AddonStatus) => void): () => void;

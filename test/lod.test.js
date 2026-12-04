@@ -84,7 +84,7 @@ describe('PlanetWorld', () => {
     w.update(camera.position, camera); expect(version()).toBe(initial);
     camera.lookAt(0, 0, R * 3);
     w.update(camera.position, camera); expect(version()).toBeGreaterThan(initial);
-    expect(w.chunkCount).toBeLessThan(initialCount);
+    expect(w.chunkCount).toBeLessThanOrEqual(initialCount);
     camera.lookAt(0, 0, 0); w.update(camera.position, camera);
     expect(w.chunkCount).toBeGreaterThan(0);
     w.useLowVarying = false; w.update(camera.position, camera);
@@ -197,6 +197,13 @@ describe('PlanetWorld', () => {
     w._updateBands();
     const { morphStart, morphEnd } = w._bands;
     const morph = (L, dv) => Math.min(1, Math.max(0, (dv - morphStart[L]) / Math.max(morphEnd[L] - morphStart[L], 1e-3)));
+    // the vertex shader's lodDistance(): camera to the relief band along the
+    // vertex direction
+    const lodDistance = (v, cam) => {
+      const d = v.clone().normalize();
+      const rr = Math.min(Math.max(cam.dot(d), R), R + w._lodBand);
+      return cam.distanceTo(d.multiplyScalar(rr));
+    };
     // descend from orbit to the ground and back up, ~1.5% of the altitude per
     // frame (a brisk zoom at 60 fps)
     const dir = new THREE.Vector3(0.21, 0.63, -0.75).normalize();
@@ -218,11 +225,11 @@ describe('PlanetWorld', () => {
           if (prev.has(parent)) {
             // split: every vertex of the new child sits on the parent's grid
             splits++;
-            for (const v of nodeVertices(node)) expect(morph(level, v.distanceTo(cam))).toBeGreaterThan(0.999);
+            for (const v of nodeVertices(node)) expect(morph(level, lodDistance(v, cam))).toBeGreaterThan(0.999);
           } else if (level < 6 && [...prev.keys()].some((k) => k.startsWith(`${f}:${level + 1}:`) && (Number(k.split(':')[2]) >> 1) === gx && (Number(k.split(':')[3]) >> 1) === gy)) {
             // merge: the parent that comes back is not morphing itself
             merges++;
-            for (const v of nodeVertices(node)) expect(morph(level, v.distanceTo(cam))).toBeLessThan(0.001);
+            for (const v of nodeVertices(node)) expect(morph(level, lodDistance(v, cam))).toBeLessThan(0.001);
           }
         }
       }

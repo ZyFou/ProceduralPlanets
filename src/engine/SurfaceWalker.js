@@ -4,7 +4,9 @@ import { pickPlanetRay } from '../paint/PlanetPaintPicker.js';
 // Store movement in planet-local coordinates so floating origins do not affect it.
 export class SurfaceWalker {
   constructor(camera, canvas, onChange = () => {}) {
-    Object.assign(this, { camera, canvas, onChange, active: false, pitch: 0, eyeHeight: 1.7, speed: 3.5, speedMultiplier: 1 });
+    // eyeHeight (m) and speed (m/s) are physical: the planet's unitScale (metres
+    // per world unit) converts them, so the walker stands among trees of real size
+    Object.assign(this, { camera, canvas, onChange, active: false, pitch: 0, eyeHeight: 1.7, speed: 6, speedMultiplier: 1 });
     this.direction = new Vector3(); this.heading = new Vector3(); this.keys = new Set();
     this.clear();
     const doc = canvas.ownerDocument, win = doc.defaultView;
@@ -84,6 +86,8 @@ export class SurfaceWalker {
     this.camera.userData.surfaceWalk = true;
     this.place(); this.onChange(true); this.focus(); return true;
   }
+  /** World units per metre on the current planet. */
+  get metre() { return 1 / Math.max(this.planet?.params.unitScale ?? 1, 1e-9); }
   clear() { this.keys.clear(); this.move = { x: 0, y: 0 }; this.look = { x: 0, y: 0 }; }
   exit() {
     if (!this.active) return;
@@ -111,14 +115,14 @@ export class SurfaceWalker {
     if (tangent.lengthSq()) {
       tangent.multiplyScalar(1 / Math.max(1, tangent.length()));
       const previous = this.direction.clone();
-      const speed = this.speed * this.speedMultiplier * (k.has('shift') ? 3 : 1);
+      const speed = this.speed * this.metre * this.speedMultiplier * (k.has('shift') ? 3 : 1);
       this.direction.addScaledVector(tangent, speed * dt / this.planet.params.radius).normalize();
       this.heading.applyQuaternion(new Quaternion().setFromUnitVectors(previous, this.direction)).normalize();
     }
     this.place();
   }
   place() {
-    const p = this.planet, clearance = this.eyeHeight;
+    const p = this.planet, clearance = this.eyeHeight * this.metre;
     const point = p.getSurfacePoint(this.direction, new Vector3());
     const up = this.direction.clone().transformDirection(p.matrixWorld);
     const forward = this.heading.clone().transformDirection(p.matrixWorld).multiplyScalar(Math.cos(this.pitch)).addScaledVector(up, Math.sin(this.pitch));

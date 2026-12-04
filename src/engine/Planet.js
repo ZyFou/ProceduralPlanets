@@ -6,6 +6,7 @@ import {
   STAR_DEFAULTS, STAR_KEYS, STAR_PRESETS,
   GAS_DEFAULTS, GAS_KEYS, GAS_PRESETS, seedToOffset, migrateParams,
 } from './presets.js';
+import { SimulationMaps, createSimTerrainProgram, toSimulationFrame } from './sim/simTerrainProgram.js';
 import { createSharedUniforms, createTerrainMaterial, createTerrainUniforms, UNIFORM_MAP } from './materials.js';
 import { compileGraph } from './graph/index.js';
 import { ProgramWarmer } from './ProgramWarmer.js';
@@ -14,8 +15,11 @@ import {
 } from './star.js';
 import { createGasSurfaceMaterial, createRingMaterial, createRingGeometry, GasJetTable } from './gas.js';
 import { PlanetWorld } from './PlanetWorld.js';
+import { forestConfig, applyForestUniforms } from './forest/forestUniforms.js';
+import { getAddon, loadAddon, isAddonEnabled, onAddonChange } from './addons.js';
 import { PlanetHeightSampler } from './PlanetHeightSampler.js';
 import { PlanetWeather, normalizeWeatherSystems } from './weather.js';
+import { applyCloudV2Uniforms } from './cloudsV2.js';
 
 // ============================================================================
 // Planet — one procedural body (terrestrial planet, gas giant or star) as a
@@ -36,12 +40,14 @@ const ATMO_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'atmoEnabled', '
   'gasAtmoColor', 'gasAtmoStrength', 'gasAtmoHaze']);
 // gas giants keep a thin haze layer above the cloud tops (fraction of radius)
 const GAS_ATMO_HEIGHT = 0.025;
-const WATER_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'colShallow', 'waterClarity']);
+const WATER_KEYS = new Set(['radius', 'heightScale', 'seaLevel', 'colShallow', 'waterClarity', 'waterEnabled', 'waterEmissive']);
 const WEATHER_KEYS = new Set(['seed', 'cloudScale']);
+const TREE_KEYS = new Set(['treesEnabled', 'treeDensity', 'treeHeight', 'treeDistance', 'treeWind', 'unitScale',
+  'colTreeLeaf', 'colTreeTropical', 'colTreeConifer', 'colTreePalm', 'colTreeBark']);
 // params transition() sets at once instead of gliding (rebuilds, re-bakes,
 // counts, non-numeric)
 const NO_TRANSITION = new Set([...REBUILD_KEYS, ...WEATHER_KEYS, 'stormCount', 'hurricaneCount',
-  'cloudQuality', 'renderVersion']);
+  'cloudQuality', 'renderVersion', 'cloudModel']);
 
 const srgbToLinear = (c) => Math.pow(Math.max(c, 0), 2.2);
 
@@ -137,6 +143,9 @@ export function normalizeParam(key, value) {
   if (key === 'upscaler') {
     return ['bilinear', 'spatial'].includes(value) ? { ok: true, value } : { ok: false, reason: 'invalid' };
   }
+  if (key === 'cloudModel') {
+    return ['classic', 'v2'].includes(value) ? { ok: true, value } : { ok: false, reason: 'invalid' };
+  }
   if (key === 'weatherSystems') {
     const list = normalizeWeatherSystems(value);
     return list ? { ok: true, value: list } : { ok: false, reason: 'invalid' };
@@ -178,7 +187,7 @@ function acceptParams(patch, where) {
   return params;
 }
 
-const OPTION_KEYS = new Set(['type', 'preset', 'params', 'lightSource', 'starShader', 'name', 'terrain', 'paint']);
+const OPTION_KEYS = new Set(['type', 'preset', 'params', 'lightSource', 'starShader', 'name', 'terrain', 'paint', 'simulation']);
 
 /**
  * Resolve Planet constructor options into a full parameter object:
@@ -260,10 +269,22 @@ export class Planet extends THREE.Object3D {
       analyticTerrainDepth: this.params.analyticTerrainDepth,
     });
     if (this.params.wireframe) this.world.setWireframe(true);
+    const sampleDir = new THREE.Vector3();
+    this.world.sampleRadius = (d) => this.getSurfaceRadius(sampleDir.set(d[0], d[1], d[2]));
+    /** The trees (PlanetForest from the "trees" addon): null until needed. See _ensureForest(). */
+    this.forest = null;
+    this._forestConfig = null;
+    this._syncForest();
+    // the trees addon switched on / off (setAddonEnabled): follow it
+    this._offAddons = onAddonChange((name) => { if (name === 'trees') this._syncForest(); });
     this._terrainRevision = 0;
     this._terrainProgram = null;
     this._terrain = { mode: 'procedural', graph: null };
     this._disposed = false;
+    /** Maps of a simulated terrain (SimulationMaps), created with the first simulated terrain. */
+    this._simMaps = null;
+    this._simProgram = null;
+    if (options.simulation) this.setSimulation(options.simulation);
     const terrain = options.terrain;
     if (terrain) {
       const program = this._compileTerrain(terrain);
@@ -287,10 +308,35 @@ export class Planet extends THREE.Object3D {
   get terrain() { return JSON.parse(JSON.stringify(this._terrain)); }
 
   _compileTerrain(terrain) {
-    if (!terrain || !['procedural', 'nodes'].includes(terrain.mode)) throw new Error('Unsupported terrain mode.');
+    if (!terrain || !['procedural', 'nodes', 'simulated'].includes(terrain.mode)) throw new Error('Unsupported terrain mode.');
     if (terrain.mode === 'nodes' && !terrain.graph) throw new Error('Nodes terrain requires a valid height graph.');
+    if (terrain.mode === 'simulated') return this._simulationProgram();
     return terrain.mode === 'nodes' ? compileGraph(terrain.graph, this.params) : null;
   }
+
+  // one program for every simulated terrain of this planet: its maps change in place
+  _simulationProgram() {
+    this._simMaps ??= new SimulationMaps();
+    return this._simProgram ??= createSimTerrainProgram(this._simMaps, this.params, this.uniforms);
+  }
+
+  /**
+   * The maps a simulated terrain (terrain.mode 'simulated') is drawn from: a
+   * bake (the object from runSimulation / decodeSimBake, or the bytes of
+   * encodeSimBake), a timeline keyframe, or null for the empty ocean world.
+   * Swapping maps never recompiles a shader: keyframes can be played back.
+   * The maps are not part of serialize(): store the encoded bake next to it.
+   */
+  setSimulation(data) {
+    const frame = toSimulationFrame(data);
+    this._simMaps ??= new SimulationMaps();
+    this._simMaps.setFrame(frame);
+    this._version++;
+    return this;
+  }
+
+  /** The frame / bake given to setSimulation() (null: none). */
+  get simulation() { return this._simMaps?.source ?? null; }
 
   _terrainMaterials(program) {
     const shared = createTerrainUniforms(this.uniforms, program);
@@ -387,7 +433,10 @@ export class Planet extends THREE.Object3D {
     const top = ground + R * (gas ? GAS_ATMO_HEIGHT : p.atmoHeight);
     const H = top - ground;
     const HR = H * 0.11;
-    const HM = HR / 5;   // exactly 1/5: the composite's view ray uses dMie = dRayleigh^5
+    // exactly 1/2: the composite's view ray uses dMie = dRayleigh^2. (A thinner
+    // haze layer packed the same aerosol into the lowest few hundred metres:
+    // a milky fog over the ground a couple of km out.)
+    const HM = HR / 2;
     const s = gas ? p.gasAtmoStrength : p.atmoEnabled ? p.atmoStrength : 0;
     const haze = gas ? p.gasAtmoHaze : p.atmoHaze;
 
@@ -420,6 +469,7 @@ export class Planet extends THREE.Object3D {
     const p = this.params;
     const u = this.uniforms;
     u.uSeaRadius.value = p.radius + p.seaLevel * p.heightScale;
+    u.uCausticOn.value = p.waterEnabled && p.waterEmissive < 0.5 ? 1 : 0;
     const depth = Math.max(p.waterClarity * p.heightScale, 1e-3);
     u.uWaterAbsorb.value.set(...p.colShallow.map((c) => {
       const t = Math.min(Math.max(srgbToLinear(c), 0.004), 0.999);
@@ -482,6 +532,52 @@ export class Planet extends THREE.Object3D {
   _syncShellScales() {
     this.gasMesh?.scale.setScalar(this.params.radius);
     this.starMesh?.scale.setScalar(this.params.radius);
+  }
+
+  // tree uniforms (the terrain's forest floor) follow the params at once;
+  // the forest itself comes with the trees addon
+  // (the trees addon switched off draws no trees and no forest floor, as if
+  // treesEnabled were false, without touching the params)
+  _syncForest() {
+    const config = forestConfig(this.params);
+    if (!isAddonEnabled('trees')) {
+      config.enabled = false;
+      this.forest?.dispose();
+      this.forest = null;
+    }
+    this._forestConfig = config;
+    applyForestUniforms(this.uniforms, config);
+    this.forest?.configure(this.params);
+  }
+
+  /**
+   * The planet's forest, created once the trees addon is loaded; until then
+   * this starts loading it (once) and returns null. Called by PlanetRenderer
+   * when the camera nears a planet with trees.
+   */
+  _ensureForest() {
+    if (this.forest || this._disposed || !isAddonEnabled('trees')) return this.forest;
+    const addon = getAddon('trees');
+    if (!addon) {
+      loadAddon('trees').catch((err) => console.warn('procedural-planets: the trees addon failed to load', err));
+      return null;
+    }
+    this.forest = addon.createForest(this._scene, this.uniforms, (dir) => this.getSurfaceRadius(dir));
+    this.forest.configure(this.params);
+    return this.forest;
+  }
+
+  /**
+   * Load the addons this planet's params ask for now, instead of when the
+   * camera gets close (e.g. before a screenshot at the surface).
+   * Resolves once they are ready.
+   */
+  async loadAddons() {
+    if (this.params.mode === 'planet' && this._forestConfig.enabled && isAddonEnabled('trees')) {
+      await loadAddon('trees');
+      this._ensureForest();
+    }
+    return this;
   }
 
   _syncMode() {
@@ -574,6 +670,7 @@ export class Planet extends THREE.Object3D {
     if (ATMO_KEYS.has(key)) this._syncAtmosphere();
     if (WATER_KEYS.has(key)) this._syncWater();
     if (WEATHER_KEYS.has(key)) this._weatherDirty = true;
+    if (TREE_KEYS.has(key)) this._syncForest();
 
     switch (key) {
       case 'seed': {
@@ -693,7 +790,7 @@ export class Planet extends THREE.Object3D {
     // the star and gas domains, mode and viewer performance settings alone
     const base = { ...DEFAULT_PARAMS, seed: this.params.seed };
     for (const [k, v] of Object.entries(base)) {
-      if (STAR_KEYS.has(k) || GAS_KEYS.has(k) || k === 'mode' || k === 'renderResolution' || k === 'upscaler') continue;
+      if (STAR_KEYS.has(k) || GAS_KEYS.has(k) || k === 'mode' || k === 'renderResolution' || k === 'upscaler' || k === 'cloudModel') continue;
       if (!(k in patch)) patch[k] = v;
     }
     let structural = false;
@@ -950,6 +1047,7 @@ export class Planet extends THREE.Object3D {
     u.uCloudWind.value.set(wind, wind * 0.3, -wind * 0.6);
     // shear: how far the shell top is carried downstream (direction units)
     u.uCloudShear.value = p.cloudShear * Math.max(p.cloudThickness, 0.0005) * 2.2;
+    applyCloudV2Uniforms(u, p, thick, ct);
     this.weather._writeUniforms(u, { lightning: !impostor });
     return {
       mode: p.mode,
@@ -957,8 +1055,19 @@ export class Planet extends THREE.Object3D {
       water: !!p.waterEnabled,
       clouds: !!p.cloudsEnabled,
       cloudSteps: p.cloudQuality,
+      cloudModel: p.cloudModel === 'v2' ? 'v2' : 'classic',
+      terrainKey: this._terrainKey(),
       weatherTime: ct * 0.0035,
     };
+  }
+
+  // what the terrain's height01() depends on (re-bakes the shore map)
+  _terrainKey() {
+    const p = this.params;
+    let key = `${p.seed}|${p.noiseScale}|${p.octaves}|${p.persistence}|${p.lacunarity}|${p.warp}|${p.ridge}`
+      + `|${p.mountainScale}|${p.craters}|${p.craterScale}|${p.continents}`;
+    if (this._terrainProgram) key += `|${this._terrainProgram.signature}`;
+    return key;
   }
 
   /** @internal per-frame GPU bakes (the gas giant's jet table), once its programs are ready. */
@@ -1005,6 +1114,7 @@ export class Planet extends THREE.Object3D {
       this.set(JSON.parse(JSON.stringify(source.params)));
       this.cancelTerrainCompilation();
       const terrain = source.terrain;
+      if (source.simulation || this._simMaps) this.setSimulation(source.simulation);
       const program = this._compileTerrain(terrain);
       this._installTerrain(terrain, program, this._terrainMaterials(program));
       this.setPaint(source.paint);
@@ -1019,7 +1129,11 @@ export class Planet extends THREE.Object3D {
     this._disposed = true;
     this.cancelTerrainCompilation();
     this.world.dispose();
+    this._offAddons?.();
+    this.forest?.dispose();
+    this.forest = null;
     this.paintLayers.dispose();
+    this._simMaps?.dispose();
     this.ringMesh.geometry.dispose();
     this.gasMesh.geometry.dispose();
     this.starMesh.geometry.dispose();

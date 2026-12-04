@@ -107,11 +107,14 @@ function ridgedMF(px, py, pz, params) {
   const q = [px, py, pz];
   const octaves = Math.max(1, Math.round(params.octaves));
   for (let i = 0; i < octaves; i++) {
-    const r = 1 - Math.abs(gnoise(q[0], q[1], q[2]));
-    const sw = r * r * w;
+    // ridged broad octaves, plain fine ones (see RIDGED_OCT in noiseGLSL.js)
+    const n = gnoise(q[0], q[1], q[2]);
+    const r = 1 - (Math.sqrt(n * n + RIDGE_ROUND * RIDGE_ROUND) - RIDGE_ROUND);   // rounded crest
+    const sw = (i < RIDGED_OCT ? r * r : FBM_MEAN + n * FBM_SPREAD) * w;
     sum += amp * sw;
     norm += amp;
-    w = clamp(sw * 2, 0, 1);
+    const wr = clamp(sw * 2, 0, 1);
+    w = wr * (2 - wr);   // smooth-shouldered weight (see noiseGLSL.js)
     amp *= params.persistence;
     rotScale(q, params.lacunarity);
   }
@@ -154,8 +157,17 @@ function warpAxis(px, py, pz, o1, o2) {
 }
 
 const CONT_GAIN = 1.0;
-const RIDGE_BIAS = 0.62;
-const RIDGE_GAIN = 3.3;
+const RIDGE_BIAS = 0.70;
+const RIDGE_GAIN = 4.4;
+const RIDGE_WARP = 0.35;
+const RIDGE_AVG = 0.52;
+const RIDGED_OCT = 3;
+const RIDGE_ROUND = 0.06;
+const FBM_MEAN = 0.52;
+const FBM_SPREAD = 0.9;
+
+/** @internal the ridged fractal, for other CPU height mirrors (simulated terrain). */
+export { ridgedMF as cpuRidgedMF };
 
 export class PlanetHeightSampler {
   constructor(params, uniforms, program = null) {
@@ -189,7 +201,9 @@ export class PlanetHeightSampler {
     const belt = 1 - Math.abs(gnoise(qx * 0.55 + 5.3, qy * 0.55 + 1.7, qz * 0.55 + 9.1)) * 4.5;
     const beltW = 0.12 + 0.88 * smoothstep(0.15, 0.9, belt);
     const ms = p.mountainScale;
-    const r = ridgedMF(qx * ms + 7.7, qy * ms + 7.7, qz * ms + 7.7, p);
+    // the ridges see RIDGE_WARP of the warp (see noiseGLSL.js)
+    const rx = px + (qx - px) * RIDGE_WARP, ry = py + (qy - py) * RIDGE_WARP, rz = pz + (qz - pz) * RIDGE_WARP;
+    const r = ridgedMF(rx * ms + 7.7, ry * ms + 7.7, rz * ms + 7.7, p);
     const mt = Math.max(r - RIDGE_BIAS, 0) * RIDGE_GAIN;
     let h = c + mt * mt * land * beltW * p.ridge * 0.8;
 

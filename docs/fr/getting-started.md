@@ -107,6 +107,88 @@ Presque tous les paramètres sont des uniforms : en changer un ne coûte rien. L
 trois clés *structurelles* (`octaves`, `chunkRes`, `maxDepth`) reconstruisent
 plutôt le monde LOD du terrain.
 
+### Nuages V2
+
+`cloudModel: 'v2'` remplace le rendu classique des nuages par des cumulus en
+volutes guidés par une carte météo : cellules en chou-fleur aux sommets en
+dôme, bases plates et bords érodés, éclairées par une approximation de la
+diffusion multiple. La météo de la planète (couverture, fronts, orages,
+ouragans, pluie, éclairs) décide toujours où le ciel est nuageux ; V2 donne
+leur forme aux nuages, et leurs ombres au sol leur correspondent.
+`cloudCellSize` règle la taille des cellules et des formations,
+`cloudDetailScale` celle des volutes.
+
+```js
+planet.set({ cloudModel: 'v2', cloudCoverage: 0.55, cloudCellSize: 1.5 });
+```
+
+V2 précalcule deux petits volumes de bruit 3D (environ 19 Mo de mémoire GPU,
+partagés par toutes les planètes V2) à la première utilisation, et sa passe
+de nuages coûte environ 1,3 à 3 fois la passe classique à `cloudQuality` égal.
+
+### Érosion et biomes terrestres
+
+`erosion` creuse un réseau de drainage dans les pentes : des chenaux qui
+descendent, plus nombreux et plus profonds sur les terrains raides, les
+petites ravines se ramifiant pour rejoindre les plus grandes ; les chenaux
+sont plus sombres et plus humides que les arêtes usées qui les séparent. Elle
+ne change que l'ombrage (normales et albédo), apparaît à mesure que la
+caméra s'approche et laisse le plat intact, ce qui garde un coût faible.
+`erosion: 0` la désactive.
+
+Les chaînes de montagnes ne sont en crêtes qu'à leurs grandes échelles
+(crêtes principales et contreforts, légèrement arrondis) et rugueuses aux
+plus fines, et ne suivent qu'une partie de la déformation des continents :
+ni plis en croissant ni longues stries parallèles de près. La roche nue
+prend des arêtes vives.
+
+`biomeVariety` ajoute les biomes régionaux de la Terre à la grille
+température x humidité : forêt pluviale tempérée (fraîche, très humide),
+désert de roche rouge (hautes terres chaudes et sèches), lacs salés (les
+basses terres intérieures les plus sèches et les plus plates), zones humides
+(terrain humide et plat au bord de la mer) et prairies alpines (au-dessus de
+la limite des arbres). Leurs couleurs sont `bioRainforest`, `bioRockDesert`,
+`bioSaltFlat`, `bioWetland` et `bioAlpine` ; les préréglages stylisés
+définissent les leurs.
+
+```js
+planet.set({ erosion: 0.7, biomeVariety: 1 });
+```
+
+### Arbres et échelle
+
+Les planètes telluriques se couvrent de forêts là où leur climat le permet :
+feuillus dans les régions tempérées, bois tropicaux là où il fait chaud et
+humide, conifères dans le froid et en montant vers la limite des arbres,
+palmiers le long des côtes chaudes. Les arbres sont placés sur le GPU à partir
+de la hauteur et du climat du terrain lui-même : ils suivent chaque édition,
+graphe de nœuds et relief peint. Les arbres complets sont dessinés près de la
+caméra ; plus loin, ils deviennent des imposteurs (images précalculées des
+mêmes arbres sous 64 directions) qui s'éclaircissent avec la distance, et le
+sol sous la forêt prend la couleur de la canopée pour que la forêt continue
+jusqu'à l'horizon. Les imposteurs sont dessinés à leur profondeur précalculée,
+les houppiers voisins s'interpénètrent donc comme des volumes, et les arbres
+projettent l'ombre du soleil (deux cartes d'ombres autour de la caméra) sur le
+sol et les uns sur les autres. Seules les tuiles visibles sont dessinées, et une caméra
+immobile ne coûte presque rien au processeur.
+
+```js
+planet.set({ treeDensity: 1, treeHeight: 25, treeDistance: 6000 });
+planet.set({ treesEnabled: false });   // planète sans arbres
+```
+
+Les arbres sont un [addon](../addons.md) : leur code et leurs modèles sont
+téléchargés la première fois que la caméra approche d’une planète avec des
+arbres (`await planet.loadAddons()` les charge à l’avance).
+
+`unitScale` est la taille d'une unité du monde en mètres (100 par défaut : une
+planète de 2000 unités mesure 200 km de rayon avec 8 km de relief). Elle
+dimensionne les arbres (`treeHeight` et `treeDistance` sont en mètres), le
+ressac et les caustiques en eau peu profonde, et la marche en surface, à
+hauteur d'yeux (1,7 m) et à 6 m/s. Les couleurs du feuillage sont
+`colTreeLeaf`, `colTreeTropical`, `colTreeConifer`, `colTreePalm` et
+`colTreeBark`.
+
 ## Éclairage
 
 Une planète est éclairée par un seul soleil. Réglez sa direction avec `lightSource` :

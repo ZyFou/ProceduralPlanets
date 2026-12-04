@@ -69,15 +69,19 @@ void main() {
   float r = uRadius + h * uHeightScale + paintHeight(dir);
   vec3 finalGrad = grad * uHeightScale + paintGradient(dir);
   h += paintHeight(dir) / max(uHeightScale, 1e-6);
-  vec3 n = normalize(dir - (finalGrad - dir * dot(finalGrad, dir)) / r);
+  vec3 gt = finalGrad - dir * dot(finalGrad, dir);
+  vec3 n = normalize(dir - gt / r);
   float slope = 1.0 - clamp(dot(n, dir), 0.0, 1.0);
   // texel footprint in world units: detail finer than a texel filters out
   vec3 wp = dir * r;
   float fp = max(length(dFdx(wp)), length(dFdy(wp)));
+  vec4 gully = h > uSeaLevel ? erosionGullies(wp, n, gt / r, fp) : vec4(0.0);
+  n = normalize(n - gully.yzw);
   vec3 dSlope;
   float det = surfaceDetail(wp, fp, dSlope);
   float rock, snow;
   vec3 col = surfaceAlbedo(dir, h, slope, cLow, mtn, det, rock, snow);
+  col = gullyTone(col, gully.x, snow);
   col = paintedAlbedo(dir, col, rock, snow);
 
   if (uBakeLighting) {

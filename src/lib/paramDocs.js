@@ -696,6 +696,17 @@ export const PARAM_DOCS = {
     "max": 1,
     "step": 0.05
   },
+  "erosion": {
+    "domain": "planet",
+    "group": "Mountains & craters",
+    "label": "Erosion",
+    "type": "number",
+    "default": 0.5,
+    "description": "Drainage network cut into slopes (branching gullies), seen up close (0 = off) — Wears steep flanks into smooth slopes and cuts drainage gullies; crests keep their detail",
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+  },
   "sunAzimuth": {
     "domain": "planet",
     "group": "Lighting",
@@ -853,9 +864,9 @@ export const PARAM_DOCS = {
     "label": "Tundra (dry)",
     "type": "color",
     "default": [
-      0.5,
-      0.48,
-      0.41
+      0.42,
+      0.4,
+      0.32
     ],
     "description": "Cold + dry biome colour (sRGB albedo)."
   },
@@ -865,9 +876,9 @@ export const PARAM_DOCS = {
     "label": "Steppe (mid)",
     "type": "color",
     "default": [
-      0.53,
-      0.51,
-      0.35
+      0.48,
+      0.46,
+      0.3
     ],
     "description": "Cold + mid-moisture biome colour (sRGB albedo)."
   },
@@ -889,9 +900,9 @@ export const PARAM_DOCS = {
     "label": "Shrubland (dry)",
     "type": "color",
     "default": [
-      0.56,
       0.5,
-      0.34
+      0.44,
+      0.3
     ],
     "description": "Temperate + dry biome colour (sRGB albedo)."
   },
@@ -913,8 +924,8 @@ export const PARAM_DOCS = {
     "label": "Savanna (mid)",
     "type": "color",
     "default": [
-      0.56,
-      0.5,
+      0.55,
+      0.48,
       0.28
     ],
     "description": "Hot + mid-moisture biome colour (sRGB albedo)."
@@ -930,6 +941,77 @@ export const PARAM_DOCS = {
       0.07
     ],
     "description": "Hot + wet biome colour (sRGB albedo)."
+  },
+  "biomeVariety": {
+    "domain": "planet",
+    "group": "Climate",
+    "label": "Regional biomes",
+    "type": "number",
+    "default": 1,
+    "description": "Regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off) — Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows",
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+  },
+  "bioRainforest": {
+    "domain": "planet",
+    "group": "Regional biomes",
+    "label": "Temperate rainforest",
+    "type": "color",
+    "default": [
+      0.08,
+      0.17,
+      0.1
+    ],
+    "description": "Temperate rainforest (cool, very wet)"
+  },
+  "bioRockDesert": {
+    "domain": "planet",
+    "group": "Regional biomes",
+    "label": "Red rock desert",
+    "type": "color",
+    "default": [
+      0.66,
+      0.42,
+      0.27
+    ],
+    "description": "Red rock / gravel desert (hot, dry uplands)"
+  },
+  "bioSaltFlat": {
+    "domain": "planet",
+    "group": "Regional biomes",
+    "label": "Salt pans",
+    "type": "color",
+    "default": [
+      0.86,
+      0.84,
+      0.8
+    ],
+    "description": "Salt pans (driest interior lowlands)"
+  },
+  "bioWetland": {
+    "domain": "planet",
+    "group": "Regional biomes",
+    "label": "Wetlands",
+    "type": "color",
+    "default": [
+      0.22,
+      0.28,
+      0.16
+    ],
+    "description": "Marshes (wet, flat lowlands by the sea)"
+  },
+  "bioAlpine": {
+    "domain": "planet",
+    "group": "Regional biomes",
+    "label": "Alpine meadows",
+    "type": "color",
+    "default": [
+      0.46,
+      0.5,
+      0.3
+    ],
+    "description": "Alpine meadows (above the tree line)"
   },
   "colDeep": {
     "domain": "planet",
@@ -973,9 +1055,9 @@ export const PARAM_DOCS = {
     "label": "Grassland (mid)",
     "type": "color",
     "default": [
-      0.33,
-      0.4,
-      0.19
+      0.3,
+      0.38,
+      0.17
     ],
     "description": "Temperate grassland colour (sRGB albedo)."
   },
@@ -1026,6 +1108,129 @@ export const PARAM_DOCS = {
       0.96
     ],
     "description": "Surf foam / sea ice crust colour (sRGB albedo)."
+  },
+  "treesEnabled": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Trees",
+    "type": "boolean",
+    "default": true,
+    "description": "Trees"
+  },
+  "treeDensity": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Density",
+    "type": "number",
+    "default": 0.9,
+    "description": "Forest cover where the climate allows trees (0 = none, 1 = closed canopy)",
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+  },
+  "treeHeight": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Tree height",
+    "type": "number",
+    "default": 22,
+    "description": "Mean tree height, metres (see unitScale)",
+    "min": 4,
+    "max": 60,
+    "step": 1
+  },
+  "treeDistance": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Draw distance",
+    "type": "number",
+    "default": 4000,
+    "description": "How far trees are drawn, metres",
+    "min": 500,
+    "max": 12000,
+    "step": 250
+  },
+  "treeWind": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Wind",
+    "type": "number",
+    "default": 1,
+    "description": "Sway in the wind — Sway of the crowns and leaves",
+    "min": 0,
+    "max": 3,
+    "step": 0.1
+  },
+  "colTreeLeaf": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Broadleaf",
+    "type": "color",
+    "default": [
+      0.33,
+      0.47,
+      0.17
+    ],
+    "description": "Broadleaf foliage"
+  },
+  "colTreeTropical": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Tropical",
+    "type": "color",
+    "default": [
+      0.25,
+      0.45,
+      0.13
+    ],
+    "description": "Tropical hardwood foliage"
+  },
+  "colTreeConifer": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Conifer",
+    "type": "color",
+    "default": [
+      0.19,
+      0.32,
+      0.16
+    ],
+    "description": "Conifer needles"
+  },
+  "colTreePalm": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Palm",
+    "type": "color",
+    "default": [
+      0.44,
+      0.54,
+      0.21
+    ],
+    "description": "Palm fronds"
+  },
+  "colTreeBark": {
+    "domain": "planet",
+    "group": "Trees",
+    "label": "Bark",
+    "type": "color",
+    "default": [
+      0.42,
+      0.35,
+      0.28
+    ],
+    "description": "Bark"
+  },
+  "unitScale": {
+    "domain": "planet",
+    "group": "Planet",
+    "label": "World scale",
+    "type": "number",
+    "default": 100,
+    "description": "Metres per world unit: sizes the trees and the surface walk",
+    "min": 10,
+    "max": 1000,
+    "step": 10
   },
   "waterEnabled": {
     "domain": "planet",
@@ -1104,7 +1309,7 @@ export const PARAM_DOCS = {
     "label": "Shore width",
     "type": "number",
     "default": 0.25,
-    "description": "Shore foam band (depth-based) — Surf band along the coasts (depth based)",
+    "description": "Width of the swash line, surf zone and wet sand along the coasts",
     "min": 0,
     "max": 1,
     "step": 0.01
@@ -1149,6 +1354,14 @@ export const PARAM_DOCS = {
     "type": "boolean",
     "default": true,
     "description": "Render the volumetric cloud layer (and its shadows)."
+  },
+  "cloudModel": {
+    "domain": "planet",
+    "group": "Clouds",
+    "label": "Model",
+    "type": "string",
+    "default": "classic",
+    "description": "Cloud renderer: 'classic' or 'v2' (billowy weather-map cumulus)"
   },
   "cloudCoverage": {
     "domain": "planet",
@@ -1337,6 +1550,17 @@ export const PARAM_DOCS = {
     "description": "Forward-scattering glow on cloud edges toward the sun",
     "min": 0,
     "max": 2,
+    "step": 0.05
+  },
+  "cloudCellSize": {
+    "domain": "planet",
+    "group": "Shape & motion",
+    "label": "Cell size",
+    "type": "number",
+    "default": 1,
+    "description": "V2: size of the cumulus cells / formations (higher = larger)",
+    "min": 0.3,
+    "max": 4,
     "step": 0.05
   },
   "weatherEnabled": {
@@ -1553,10 +1777,10 @@ export const PARAM_DOCS = {
     "group": "LOD",
     "label": "Max depth",
     "type": "number",
-    "default": 5,
-    "description": "Quadtree depth (rebuild) — Quadtree subdivision limit (rebuild)",
+    "default": 7,
+    "description": "Quadtree depth (rebuild): detail of the ground up close — Quadtree subdivision limit (rebuild)",
     "min": 2,
-    "max": 7,
+    "max": 11,
     "step": 1,
     "structural": true
   },
