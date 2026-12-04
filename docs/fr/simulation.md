@@ -112,12 +112,21 @@ colonne 0 à la longitude −180°) :
 | `climate` | `Uint8Array` RGBA | température au niveau de la mer, indice d’humidité, continentalité, force des rivières |
 | `precip` | `Uint8Array` | précipitations, codées en racine carrée |
 | `plates`, `boundaries` | `Uint8Array` | identifiant de plaque ; 0 aucune, 1 convergente, 2 divergente, 3 transformante |
+| `rivers` | `Float32Array` | bakes uniquement : le réseau de rivières, 8 valeurs par tronçon (voir plus bas) |
 | `stats` | objet | `land`, `ice`, `peak`, `deep`, `meanTemp`, `landRain`, `plates` |
 
 Le bake est la dernière image en pleine résolution, avec `key`, `settings` et
 `events` (collisions, rifts). `encodeSimBake(bake)` le compresse en un seul
 `Uint8Array` ; `decodeSimBake(bytes)` le restaure. `frameBiomes(frame)` donne
 un identifiant de biome par texel (un indice dans `SIM_BIOMES`).
+
+Les rivières d’un bake sont des courbes, pas des texels : chaque cellule qui
+recueille assez d’eau donne un tronçon, une courbe de Bézier quadratique sur
+la sphère (longitude et latitude en radians de son extrémité amont, de son
+point de contrôle et de son extrémité aval, puis sa force de 0 à 1 aux deux
+bouts). Les tronçons se raccordent bout à bout avec la même tangente : une
+rivière est une seule ligne lisse. `riverSegments(bake.rivers)` les aplatit
+en morceaux droits, en degrés, pour une carte ou votre propre géométrie.
 
 ## Sur la planète
 
@@ -128,6 +137,15 @@ un identifiant de biome par texel (un indice dans `SIM_BIOMES`).
   viennent les cartes. Les cartes elles-mêmes ne font **pas** partie de
   `planet.serialize()` : gardez le bake encodé à côté du JSON, ou relancez la
   simulation à partir des réglages.
+- Les rivières sont dessinées comme de l’eau : un ruban qui suit exactement
+  les courbes à tout niveau de zoom, avec des hauts-fonds le long des berges,
+  le reflet du soleil, un lit creusé dans le relief, de petits méandres et
+  aucun arbre dans le courant. `riverWidth` règle leur largeur (1 = à
+  l’échelle de la simulation, 0 = aucune rivière).
+- `biomeNatural` (0 – 1) fond les couleurs des biomes les unes dans les
+  autres, éclaircit la végétation avec la sécheresse et l’altitude, varie les
+  déserts et retire le liseré d’écume autour des côtes lointaines. Le studio
+  l’active avec le mode simulé.
 - Réglez `seaLevel` sur `SIM_SEA_LEVEL` (0.4) : les cartes y placent la mer.
   Le relief est à l’échelle (15 km par unité de hauteur) : une `waterClarity`
   autour de 0.02 évite que les plateaux continentaux se voient à travers l’eau.

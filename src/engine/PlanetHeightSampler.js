@@ -167,7 +167,7 @@ const FBM_MEAN = 0.52;
 const FBM_SPREAD = 0.9;
 
 /** @internal the ridged fractal, for other CPU height mirrors (simulated terrain). */
-export { ridgedMF as cpuRidgedMF };
+export { ridgedMF as cpuRidgedMF, gnoise as cpuGnoise };
 
 export class PlanetHeightSampler {
   constructor(params, uniforms, program = null) {

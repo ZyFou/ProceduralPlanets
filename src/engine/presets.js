@@ -123,6 +123,7 @@ export const DEFAULT_PARAMS = {
   bioSavanna: [0.550, 0.480, 0.280],
   bioJungle:  [0.090, 0.190, 0.070],
   biomeVariety: 1.0,       // regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off)
+  biomeNatural: 0.0,       // natural colours: biomes grade into one another, vegetation thins with drought and altitude, quiet coasts (0 = flat biome colours)
   bioRainforest: [0.080, 0.170, 0.100],   // temperate rainforest (cool, very wet)
   bioRockDesert: [0.660, 0.420, 0.270],   // red rock / gravel desert (hot, dry uplands)
   bioSaltFlat:   [0.860, 0.840, 0.800],   // salt pans (driest interior lowlands)
@@ -163,6 +164,7 @@ export const DEFAULT_PARAMS = {
   foamWidth: 0.25,         // width of the swash line, surf zone and wet sand along the coasts
   foamAmount: 1.0,
   whitecaps: 0.3,
+  riverWidth: 1.0,         // width of the rivers of a simulated terrain (1 = to the simulation's scale, 0 = no rivers)
   waterEmissive: 0.0,      // 1 = molten (lava seas)
 
   // clouds (volumetric)

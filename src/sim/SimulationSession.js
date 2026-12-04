@@ -123,13 +123,20 @@ export class SimulationSession {
       this.run({ keep: true });
       return;
     }
-    const key = simulation.key ?? simulationKey(simulation);
+    const key = simulationKey(simulation);
     this._set({ keptKey: key });
     if (this.state.key === key && this._bake) return;
+    if (this.state.status === 'running' && simulationKey(this.state.settings) === key) return;
     this._stop();
     this.pause();
     const token = ++this._token;
     this._set({ status: 'loading', error: null, settings: normalizeSimSettings(simulation) });
+    if (simulation.key && simulation.key !== key) {
+      // simulated by an older version of the model (no rivers, for one):
+      // the same settings again, kept in its place
+      this.run({ keep: true });
+      return;
+    }
     const record = await loadSimBake(key);
     if (token !== this._token) return;
     if (record) {

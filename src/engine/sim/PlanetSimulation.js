@@ -4,6 +4,7 @@ import { Tectonics } from './Tectonics.js';
 import { Eroder } from './Erosion.js';
 import { Climate, moistureIndex } from './Climate.js';
 import { ELEV_UNITS, encodeTemp, encodePrecip, encodeSimBake } from './simBake.js';
+import { traceRivers } from './Rivers.js';
 
 // ============================================================================
 // PlanetSimulation — a planet grown from a seed instead of drawn from noise.
@@ -26,7 +27,7 @@ import { ELEV_UNITS, encodeTemp, encodePrecip, encodeSimBake } from './simBake.j
 // responsive (simulatePlanet) or just drain it in a worker.
 // ============================================================================
 
-export const SIM_VERSION = 1;
+export const SIM_VERSION = 2;
 
 export const SIM_QUALITY = {
   draft: { tect: 64, fine: 128, frames: 36 },
@@ -340,6 +341,7 @@ export function* runSimulation(input, options = {}) {
     width, height, t: tect.time, ...out,
     stats: { ...worldStats(mid, midElev, midClimate, tect), peak: out.elev.reduce((a, b) => (b > a ? b : a), -Infinity) },
   });
+  bake.rivers = traceRivers(fine, eroder, elev);
   bake.key = simulationKey(settings);
   bake.settings = settings;
   bake.events = tect.events;

@@ -143,7 +143,12 @@ float treeCoverN(vec3 dir, float h, float slope, float cLow, float mtn,
   cold = 1.0 - smoothstep(0.15, 0.5, temp);
   // palms reach down onto the sand
   float beachPalm = species.w * (1.0 - shore) * smoothstep(0.0003, 0.002, rel) * 0.5;
-  return sat(max(cover * shore, beachPalm) * uTreeDensity);
+  float ground = 1.0;
+#ifdef PP_SIM_TERRAIN
+  // no tree stands in a river (the river at the last heightField() point)
+  ground = smoothstep(0.0, 0.05, gSimRiver.x - gSimRiver.y);
+#endif
+  return sat(max(cover * shore, beachPalm) * uTreeDensity) * ground;
 }
 
 float treeCover(vec3 dir, float h, float slope, float cLow, float mtn,

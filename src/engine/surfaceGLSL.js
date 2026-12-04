@@ -603,6 +603,10 @@ uniform vec3 uBioSaltFlat;    // salt pans in the driest interior lowlands
 uniform vec3 uBioWetland;     // marshes on wet, flat lowlands by the sea
 uniform vec3 uBioAlpine;      // alpine meadows above the tree line
 uniform float uMetre;         // world units per metre (0 when unset: no metre-sized features)
+uniform float uNatural;       // natural colours: graded biomes, thinning vegetation, quiet coasts
+// open fresh water at the last surfaceAlbedoL() point (rivers of a simulated
+// terrain): x cover 0..1, y depth 0 (bank) .. 1 (mid-stream)
+vec2 gSurfWater;
 
 // Height for the rock strata and the waterline (relief units, given the
 // analytic height h). h carries float noise of ~1e-4 of the relief, which
@@ -800,7 +804,8 @@ float climateMoist(vec3 dir, float cLow, float jit, float n) {
 }
 
 vec3 biomeAlbedo(float temp, float moist) {
-  float w = max(uBandSoftness * 2.0, 0.04);
+  // (natural colours: one biome grades into the next over a whole climate band)
+  float w = mix(max(uBandSoftness * 2.0, 0.04), 0.3, uNatural);
   float t1 = soft01(0.34, temp, w);
   float t2 = soft01(0.68, temp, w);
   vec3 dry = mix(lin(uBioTundra), lin(uBioShrub),  t1); dry = mix(dry, lin(uBioDesert),  t2);
@@ -946,6 +951,7 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
   rockOut = 0.0;
   snowOut = 0.0;
   ledgeOut = 0.0;
+  gSurfWater = vec2(0.0);
 
   if (h < sea) {
     // seabed: pale sand on the shelves, darker silt on the abyssal plain
@@ -955,9 +961,24 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
     return mix(sand, silt, smoothstep(0.02, 0.3, depth + jit * 0.04)) * (1.0 + det * 0.15);
   }
   float rel = (h - sea) / max(1.0 - sea, 1e-4);
+#ifdef PP_SIM_TERRAIN
+  vec4 river = gSimRiver;
+  // pixel size in cells of the simulation's maps
+  float riverPx = max(length(fwidth(dir)) * uSimSize.x / 6.28318531, 1e-4);
+#endif
 
   float temp = climateTemp(dir, rel, jit);
   float moist = climateMoist(dir, cLow, jit, noiseGiven ? moistN : moistNoise(dir));
+  // natural colours: the climate wanders at every scale, so no biome border
+  // follows a contour line
+  float natA = 0.0, natB = 0.0;
+  float natC = gnoise(dir * 38.0 + uSeedOffset);
+  if (uNatural > 0.0) {
+    natA = gnoise(dir * 3.7 + uSeedOffset * 0.71);
+    natB = gnoise(dir * 11.0 - uSeedOffset * 0.37);
+    moist = sat(moist + uNatural * (natA * 0.15 + natB * 0.1 + natC * 0.06));
+    temp = sat(temp + uNatural * (natB * 0.05 - natA * 0.04));
+  }
   vec3 plain = mix(lin(uColGrass), lin(uColForest), smoothstep(0.02, 0.25, rel + jit * 0.03));
   vec3 bio = biomeAlbedo(temp, moist);
   float marsh = 0.0;
@@ -993,13 +1014,41 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
     bio = mix(bio, lin(uBioAlpine), alp * v);
   }
   vec3 col = mix(plain, bio, sat(uBiomeAmount));
+  if (uNatural > 0.0) {
+    float hot = smoothstep(0.4, 0.72, temp);
+    float arid = 1.0 - smoothstep(0.16, 0.46, moist);
+    float lush = smoothstep(0.5, 0.86, moist);
+    // deserts are never one colour: pale sand seas in the basins, darker
+    // stony plains and red rock on the higher ground
+    vec3 sandC = lin(uBioDesert);
+    vec3 stony = mix(sandC * vec3(0.6, 0.53, 0.47), lin(uBioRockDesert) * 0.85, smoothstep(-0.1, 0.45, natA - natC * 0.3));
+    vec3 waste = mix(sandC * 1.06, stony, smoothstep(-0.2, 0.35, natB + natC * 0.4 + rel * 2.0 + jit * 0.3));
+    col = mix(col, waste, arid * hot * 0.85 * uNatural);
+    // bare ground of this climate: pale earth in the heat, brown in the
+    // cold. It shows through where plants thin out: toward the tree line,
+    // on slopes, in patches of every size where rain is short.
+    vec3 soil = mix(lin(uBioTundra), sandC, smoothstep(0.3, 0.75, temp)) * vec3(0.8, 0.74, 0.68);
+    float thin = smoothstep(0.1, 0.45, rel + natB * 0.05 + jit * 0.04) * 0.55
+               + smoothstep(0.06, 0.22, slope) * 0.3
+               + sat(0.45 - natB * 0.9 - natC * 0.6 - jn * 0.4) * 0.45 * (1.0 - smoothstep(0.5, 0.8, moist));
+    col = mix(col, soil, sat(thin) * (1.0 - arid * hot) * uNatural * 0.85);
+    // seen from above, plants are darker and greyer than a paint swatch,
+    // and a closed canopy darker still
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float green = sat((col.g - max(col.r, col.b)) * 10.0);
+    vec3 nat = mix(vec3(lum), col, 0.8) * (1.0 - green * (0.14 + lush * 0.2));
+    col = mix(col, nat * (0.96 + natA * 0.1 + natB * 0.08 + jn * 0.07), uNatural);
+  }
 
   // vegetation density / soil variation at every scale
   col *= 1.0 + det * 0.22;
-  col = mix(col, col * vec3(1.12, 1.0, 0.82), sat(gnoise(dir * 38.0 + uSeedOffset) * 0.8 + 0.2) * 0.35);
+  col = mix(col, col * vec3(1.12, 1.0, 0.82), sat(natC * 0.8 + 0.2) * 0.35);
 
   // beaches: only on low, flat coasts
-  float beach = (1.0 - smoothstep(0.004, 0.03, rel + det * 0.012)) * (1.0 - smoothstep(0.05, 0.16, slope)) * (1.0 - marsh);
+  float beach = (1.0 - smoothstep(0.004, mix(0.03, 0.014, uNatural), rel + det * 0.012)) * (1.0 - smoothstep(0.05, 0.16, slope)) * (1.0 - marsh);
+  // (natural colours: sand only on the driest half of the coasts, and
+  // narrower: not a pale line around every continent)
+  beach *= 1.0 - uNatural * (0.45 + 0.5 * smoothstep(0.3, 0.6, moist + natB * 0.2));
   col = mix(col, lin(uColSand), beach);
 
   // thresholds widen with the screen-space rate of change: no sub-pixel
@@ -1075,6 +1124,28 @@ vec3 surfaceAlbedoL(vec3 dir, float h, float slope, float cLow, float mtn, float
 
   col = mix(col, lin(uColSnow) * (1.0 + det * 0.05), snow);
   snowOut = snow;
+#ifdef PP_SIM_TERRAIN
+  if (river.w > 0.5) {
+    // the share of the pixel the river covers: a ribbon of water up close, a
+    // fine line from orbit
+    float cover = sat((min(river.x + 0.5 * riverPx, river.y) - max(river.x - 0.5 * riverPx, -river.y)) / riverPx);
+    float depth = sat(1.0 - river.x / max(river.y, 1e-4));
+    // damp earth along the banks
+    col *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.04 + riverPx, river.x - river.y)) * (1.0 - snow);
+    // (a river finer than a pixel: its mean depth, not the bank's)
+    depth = mix(0.85, depth, smoothstep(0.5, 2.0, river.y / riverPx));
+    // the bed seen through the water, as in the sea's shallows: tinted over
+    // the banks' shoals, the water's own colour midstream
+    vec3 through = pow(lin(uColShallow), vec3(0.4 + depth * 3.0));
+    vec3 body = lin(uColDeep) * 2.5 + lin(uColShallow) * 0.05;
+    vec3 water = mix(col, lin(uColSand), 0.4) * through + body * (1.0 - through);
+    // (frozen over in the cold)
+    water = mix(water, lin(uColSnow) * 0.9, snow * 0.92);
+    col = mix(col, water, cover);
+    rockOut *= 1.0 - cover;
+    gSurfWater = vec2(cover * (1.0 - snow), depth);
+  }
+#endif
   return col;
 }
 
