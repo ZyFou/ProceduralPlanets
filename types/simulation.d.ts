@@ -35,6 +35,13 @@ export interface SimulationFrame {
   plates: Uint8Array;
   /** 0 none, 1 convergent, 2 divergent, 3 transform. */
   boundaries: Uint8Array;
+  /**
+   * The river network (bakes only): RIVER_STRIDE values per reach, a
+   * quadratic Bezier on the sphere: longitude, latitude (radians) of its
+   * upstream end, of its control point and of its downstream end, then its
+   * strength (0..1) upstream and downstream. See riverSegments().
+   */
+  rivers?: Float32Array | null;
   stats?: SimulationStats | null;
 }
 export interface SimulationStats { land: number; ice: number; peak: number; deep: number; meanTemp: number; landRain: number; plates: number }
@@ -71,3 +78,11 @@ export function encodeSimBake(bake: SimulationFrame | SimulationBake): Uint8Arra
 export function decodeSimBake(bytes: Uint8Array | ArrayBuffer): SimulationBake;
 /** Biome id per texel (index into SIM_BIOMES). */
 export function frameBiomes(frame: SimulationFrame): Uint8Array;
+/** Values per reach of a river network (SimulationFrame.rivers). */
+export const RIVER_STRIDE: 8;
+/**
+ * A river network as straight pieces, `steps` (default 4) per reach, in
+ * degrees: 6 values per piece (longitude, latitude, strength 0..1 of its
+ * upstream end, then of its downstream end).
+ */
+export function riverSegments(rivers: Float32Array | null | undefined, steps?: number): Float32Array;

@@ -953,6 +953,17 @@ export const PARAM_DOCS = {
     "max": 1,
     "step": 0.05
   },
+  "biomeNatural": {
+    "domain": "planet",
+    "group": "Climate",
+    "label": "Natural colours",
+    "type": "number",
+    "default": 0,
+    "description": "Natural colours: biomes grade into one another, vegetation thins with drought and altitude, quiet coasts (0 = flat biome colours)",
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+  },
   "bioRainforest": {
     "domain": "planet",
     "group": "Regional biomes",
@@ -1334,6 +1345,17 @@ export const PARAM_DOCS = {
     "description": "Breaking crests in windy open water",
     "min": 0,
     "max": 1,
+    "step": 0.05
+  },
+  "riverWidth": {
+    "domain": "planet",
+    "group": "Rivers",
+    "label": "River width",
+    "type": "number",
+    "default": 1,
+    "description": "Width of the rivers of a simulated terrain (1 = to the simulation's scale, 0 = no rivers)",
+    "min": 0,
+    "max": 2,
     "step": 0.05
   },
   "waterEmissive": {

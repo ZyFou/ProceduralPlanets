@@ -245,8 +245,8 @@ pour un Web Worker ou Node.js (types dans `types/simulation.d.ts`).
 ```js
 import {
   simulatePlanet, runSimulation, normalizeSimSettings, simulationKey,
-  encodeSimBake, decodeSimBake, frameBiomes,
-  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION,
+  encodeSimBake, decodeSimBake, frameBiomes, riverSegments,
+  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION, RIVER_STRIDE,
 } from 'procedural-planets';
 
 const result = await simulatePlanet({ seed: 42, plates: 12, duration: 600 }, {
@@ -263,10 +263,11 @@ planet.setSimulation(result.bake);
 | `simulatePlanet(settings?, options?)` | `Promise<{ bake, encoded, events } \| null>` : lance une simulation sur le fil appelant, par courtes tranches. Options : `onProgress({ phase, progress, t })`, `onFrame(frame)` (les images clés de la chronologie), `signal` (un `AbortSignal` ; la promesse se résout alors avec `null`), `sliceMs` (`24` par défaut, le temps travaillé avant de rendre la main à la page), `encode` (`true` par défaut ; `false` saute la compression et donne `encoded: null`) |
 | `runSimulation(settings?, { encode = true })` | La même simulation sous forme de générateur synchrone, sans dépendance à three.js ni au DOM : à dérouler dans un Web Worker. Produit `{ type: 'progress', phase, progress, t }`, `{ type: 'frame', frame }`, puis `{ type: 'done', bake, encoded, events }` |
 | `normalizeSimSettings(input?)` | Un objet de réglages complet et borné. Les clés inconnues sont retirées |
-| `simulationKey(input?)` | Une chaîne qui identifie le résultat de ces réglages (`sim1-…`) : mêmes clés, mêmes planètes. À utiliser comme clé de cache |
+| `simulationKey(input?)` | Une chaîne qui identifie le résultat de ces réglages (`sim2-…`) : mêmes clés, mêmes planètes. À utiliser comme clé de cache |
 | `encodeSimBake(bake)` | Compresse un bake ou une image clé en un seul `Uint8Array` (sans perte ; environ 1 Mo en qualité `standard`) |
 | `decodeSimBake(bytes)` | Le bake retrouvé à partir de ses octets (`Uint8Array` ou `ArrayBuffer`). Lève une erreur si les données ne sont pas un bake |
 | `frameBiomes(frame)` | `Uint8Array` : un biome par texel, comme indice dans `SIM_BIOMES` |
+| `riverSegments(rivers, steps = 4)` | Le réseau de rivières d’un bake en morceaux droits, `steps` par tronçon, en degrés : un `Float32Array` de 6 valeurs par morceau (longitude, latitude et force 0–1 de son extrémité amont, puis de son extrémité aval). Pour une carte ou votre propre géométrie |
 
 ### Réglages
 
@@ -296,11 +297,19 @@ texels (ligne 0 au pôle sud, colonne 0 à la longitude −180°), au temps simu
 | `precip` | `Uint8Array` | Précipitations, codées en racine carrée |
 | `plates` | `Uint8Array` | Identifiant de plaque |
 | `boundaries` | `Uint8Array` | 0 aucune, 1 convergente, 2 divergente, 3 transformante |
+| `rivers` | `Float32Array` | Bakes uniquement : le réseau de rivières, `RIVER_STRIDE` (8) valeurs par tronçon, une courbe de Bézier quadratique sur la sphère : longitude et latitude (radians) de son extrémité amont, de son point de contrôle et de son extrémité aval, puis sa force (0–1) en amont et en aval |
 | `stats` | objet | `{ land, ice, peak, deep, meanTemp, landRain, plates }` : parts de la surface, km, °C, mm par an |
 
 Un bake est la dernière image en pleine résolution, avec en plus `key` (sa
 `simulationKey`), `settings` et `events` : `{ t, type, plates }`, où `type`
 vaut `'collision'`, `'rift'` ou `'subducted'`.
+
+La planète dessine les rivières d’un bake comme de l’eau, à partir des
+courbes elles-mêmes (un ruban lisse à tout niveau de zoom, avec un lit creusé
+dans le relief) ; le paramètre `riverWidth` règle leur largeur et `0` les
+retire. Les images clés ne portent pas de réseau de rivières, pas plus que
+les bakes encodés par la version 0.6.0 : ils se chargent tels quels, sans
+rivières.
 
 ### Constantes
 
@@ -312,6 +321,7 @@ vaut `'collision'`, `'rift'` ou `'subducted'`.
 | `SIM_SEA_LEVEL` | `0.4` : le paramètre `seaLevel` qu’attend une planète simulée |
 | `SIM_KM_RANGE` | `15` : kilomètres de relief par unité de hauteur au-dessus de la mer |
 | `SIM_VERSION` | Version du modèle de simulation, incluse dans chaque `simulationKey` |
+| `RIVER_STRIDE` | `8` : valeurs par tronçon d’un réseau de rivières (`bake.rivers`) |
 
 ---
 

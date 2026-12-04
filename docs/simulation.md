@@ -104,12 +104,21 @@ column 0 at longitude −180°):
 | `climate` | `Uint8Array` RGBA | sea-level temperature, moisture index, continentality, river strength |
 | `precip` | `Uint8Array` | precipitation, square-root coded |
 | `plates`, `boundaries` | `Uint8Array` | plate id; 0 none, 1 convergent, 2 divergent, 3 transform |
+| `rivers` | `Float32Array` | bakes only: the river network, 8 values per reach (see below) |
 | `stats` | object | `land`, `ice`, `peak`, `deep`, `meanTemp`, `landRain`, `plates` |
 
 The bake is the last frame at full resolution, with `key`, `settings` and
 `events` (collisions, rifts). `encodeSimBake(bake)` compresses it to one
 `Uint8Array`; `decodeSimBake(bytes)` restores it. `frameBiomes(frame)` gives
 a biome id per texel (an index into `SIM_BIOMES`).
+
+The rivers of a bake are curves, not texels: every cell that gathers enough
+water gives one reach, a quadratic Bézier on the sphere (longitude and
+latitude in radians of its upstream end, of its control point and of its
+downstream end, then its strength from 0 to 1 at both ends). Reaches meet end
+to end with the same tangent, so a river is one smooth line.
+`riverSegments(bake.rivers)` flattens them into straight pieces in degrees,
+for a map or your own geometry.
 
 ## On the planet
 
@@ -120,6 +129,14 @@ a biome id per texel (an index into `SIM_BIOMES`).
   where the maps came from. The maps themselves are **not** part of
   `planet.serialize()`: keep the encoded bake next to the JSON, or simulate
   again from the settings.
+- Rivers are drawn as water: a ribbon that follows the curves exactly at any
+  zoom, with shoals along the banks, sun glint, a bed cut into the relief,
+  small meanders and no trees in the stream. `riverWidth` scales them
+  (1 = to the simulation's scale, 0 = no rivers).
+- `biomeNatural` (0 – 1) grades the biome colours into one another, thins the
+  vegetation with drought and altitude, varies the deserts and drops the
+  foam line around distant coasts. The studio turns it on with the simulated
+  mode.
 - Set `seaLevel` to `SIM_SEA_LEVEL` (0.4): the maps place the sea there.
   The relief is to scale (15 km per unit of height): a `waterClarity` around
   0.02 keeps continental shelves from showing through.

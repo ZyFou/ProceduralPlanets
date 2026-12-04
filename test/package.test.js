@@ -36,7 +36,7 @@ describe('package', () => {
   it('offers the simulation on its own entry point, free of three.js', async () => {
     const lib = await import('../src/lib/index.js');
     const sim = await import('../src/lib/simulation.js');
-    expect(Object.keys(sim)).toEqual(expect.arrayContaining(['simulatePlanet', 'runSimulation', 'encodeSimBake', 'decodeSimBake', 'SIM_BIOMES']));
+    expect(Object.keys(sim)).toEqual(expect.arrayContaining(['simulatePlanet', 'runSimulation', 'encodeSimBake', 'decodeSimBake', 'SIM_BIOMES', 'riverSegments', 'RIVER_STRIDE']));
     for (const name of Object.keys(sim)) expect(lib[name], name).toBe(sim[name]);
     const dts = read('types/simulation.d.ts');
     for (const name of Object.keys(sim)) expect(dts, name).toMatch(new RegExp(`export (function|const) ${name}\\b`));

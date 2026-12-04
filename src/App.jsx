@@ -500,6 +500,8 @@ export default function App({
       // continental shelf lies under a hundred metres of water), so the sea
       // must turn opaque over a shallower depth than on a noise terrain.
       const patch = { seaLevel: SIM_SEA_LEVEL, waterClarity: Math.min(paramsRef.current.waterClarity, 0.025) };
+      // (and a simulated climate reads best with graded colours)
+      if (!(paramsRef.current.biomeNatural > 0)) patch.biomeNatural = 1;
       if (Object.entries(patch).some(([key, value]) => Math.abs(paramsRef.current[key] - value) > 1e-6)) {
         Object.entries(patch).forEach(([key, value]) => engineRef.current?.setParam(key, value));
         setParams((previous) => ({ ...previous, ...patch }));

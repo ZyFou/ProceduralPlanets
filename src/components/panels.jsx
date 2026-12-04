@@ -92,6 +92,7 @@ export function BiomesPanel({ params: p, onParam }) {
         <Slider param="tempBias" label={translate("Temperature")} value={p.tempBias} min={-1} max={1} step={0.05} onChange={(v) => onParam('tempBias', v)} title={translate("Shifts the whole planet colder or hotter")} />
         <Slider param="moistureScale" label={translate("Moisture scale")} value={p.moistureScale} min={0.5} max={5} step={0.1} digits={1} onChange={(v) => onParam('moistureScale', v)} title={translate("Frequency of the wet/dry regions")} />
         <Slider param="biomeVariety" label={translate("Regional biomes")} value={p.biomeVariety} min={0} max={1} step={0.05} onChange={(v) => onParam('biomeVariety', v)} title={translate("Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows")} />
+        <Slider param="biomeNatural" label={translate("Natural colours")} value={p.biomeNatural} min={0} max={1} step={0.05} onChange={(v) => onParam('biomeNatural', v)} title={translate("Biomes grade into one another, vegetation thins with drought and altitude, coasts stay quiet (0 = flat biome colours)")} />
       </Section>
       <Section title={translate("Cold biomes")}>
         <ColorRow param="bioTundra" label={translate("Tundra (dry)")} value={p.bioTundra} onChange={(v) => onParam('bioTundra', v)} />
@@ -189,6 +190,9 @@ export function WaterPanel({ params: p, onParam }) {
         <ColorRow param="colShallow" label={translate("Shallow tint")} value={p.colShallow} onChange={(v) => onParam('colShallow', v)} />
         <Slider param="waterSpec" label={translate("Sun glint")} value={p.waterSpec} min={0} max={2} step={0.05} onChange={(v) => onParam('waterSpec', v)} />
         <Slider param="waterEmissive" label={translate("Molten")} value={p.waterEmissive} min={0} max={1} step={0.05} onChange={(v) => onParam('waterEmissive', v)} title={translate("Self-lit liquid (lava seas); foam becomes cooled crust")} />
+      </Section>
+      <Section title={translate("Rivers")}>
+        <Slider param="riverWidth" label={translate("River width")} value={p.riverWidth} min={0} max={2} step={0.05} onChange={(v) => onParam('riverWidth', v)} title={translate("Rivers of a simulated terrain: 1 = to the simulation's scale, 0 = no rivers")} />
       </Section>
       <Section title={translate("Waves")}>
         <Slider param="waveSize" label={translate("Wave size")} value={p.waveSize} min={0.5} max={40} step={0.5} digits={1} onChange={(v) => onParam('waveSize', v)} title={translate("Longest wavelength in world units — detail below a pixel turns into glint roughness")} />

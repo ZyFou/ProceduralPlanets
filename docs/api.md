@@ -241,8 +241,8 @@ an entry point without three.js or the engine, for a Web Worker or Node.js
 ```js
 import {
   simulatePlanet, runSimulation, normalizeSimSettings, simulationKey,
-  encodeSimBake, decodeSimBake, frameBiomes,
-  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION,
+  encodeSimBake, decodeSimBake, frameBiomes, riverSegments,
+  SIM_DEFAULTS, SIM_QUALITY, SIM_BIOMES, SIM_SEA_LEVEL, SIM_KM_RANGE, SIM_VERSION, RIVER_STRIDE,
 } from 'procedural-planets';
 
 const result = await simulatePlanet({ seed: 42, plates: 12, duration: 600 }, {
@@ -259,10 +259,11 @@ planet.setSimulation(result.bake);
 | `simulatePlanet(settings?, options?)` | `Promise<{ bake, encoded, events } \| null>`: run a simulation on the calling thread in short slices. Options: `onProgress({ phase, progress, t })`, `onFrame(frame)` (the timeline's keyframes), `signal` (an `AbortSignal`; the promise then resolves with `null`), `sliceMs` (default `24`, the time worked before yielding to the page), `encode` (default `true`; `false` skips the compression and gives `encoded: null`) |
 | `runSimulation(settings?, { encode = true })` | The same simulation as a synchronous generator, with no dependency on three.js or the DOM: drain it in a Web Worker. Yields `{ type: 'progress', phase, progress, t }`, `{ type: 'frame', frame }`, then `{ type: 'done', bake, encoded, events }` |
 | `normalizeSimSettings(input?)` | A complete, clamped settings object. Unknown keys are dropped |
-| `simulationKey(input?)` | A string identifying the result of these settings (`sim1-…`): equal keys, equal planets. Use it as a cache key |
+| `simulationKey(input?)` | A string identifying the result of these settings (`sim2-…`): equal keys, equal planets. Use it as a cache key |
 | `encodeSimBake(bake)` | Compress a bake or a keyframe into one `Uint8Array` (lossless; about 1 MB at `standard` quality) |
 | `decodeSimBake(bytes)` | The bake back from its bytes (`Uint8Array` or `ArrayBuffer`). Throws on data that is not a bake |
 | `frameBiomes(frame)` | `Uint8Array`: a biome per texel, as an index into `SIM_BIOMES` |
+| `riverSegments(rivers, steps = 4)` | A bake's river network as straight pieces, `steps` per reach, in degrees: a `Float32Array` of 6 values per piece (longitude, latitude and strength 0–1 of its upstream end, then of its downstream end). For a map or your own geometry |
 
 ### Settings
 
@@ -292,11 +293,18 @@ A frame is a set of latitude / longitude maps of `width` × `height` texels
 | `precip` | `Uint8Array` | Precipitation, square-root coded |
 | `plates` | `Uint8Array` | Plate id |
 | `boundaries` | `Uint8Array` | 0 none, 1 convergent, 2 divergent, 3 transform |
+| `rivers` | `Float32Array` | Bakes only: the river network, `RIVER_STRIDE` (8) values per reach, a quadratic Bézier on the sphere: longitude and latitude (radians) of its upstream end, of its control point and of its downstream end, then its strength (0–1) upstream and downstream |
 | `stats` | object | `{ land, ice, peak, deep, meanTemp, landRain, plates }`: shares of the surface, km, °C, mm a year |
 
 A bake is the final frame at full resolution, plus `key` (its
 `simulationKey`), `settings` and `events`: `{ t, type, plates }` with `type`
 one of `'collision'`, `'rift'`, `'subducted'`.
+
+The planet draws the rivers of a bake as water, from the curves themselves
+(a smooth ribbon at any zoom, with a bed cut into the relief); the
+`riverWidth` parameter scales them and `0` removes them. Keyframes carry no
+river network, and neither do bakes encoded by version 0.6.0: they load as
+they are, without rivers.
 
 ### Constants
 
@@ -308,6 +316,7 @@ one of `'collision'`, `'rift'`, `'subducted'`.
 | `SIM_SEA_LEVEL` | `0.4`: the `seaLevel` parameter a simulated planet expects |
 | `SIM_KM_RANGE` | `15`: kilometres of relief per unit of height above the sea |
 | `SIM_VERSION` | Version of the simulation model, part of every `simulationKey` |
+| `RIVER_STRIDE` | `8`: values per reach of a river network (`bake.rivers`) |
 
 ---
 

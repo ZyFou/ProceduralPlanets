@@ -41,4 +41,4 @@ export * from '../engine/graph/index.js';
 // (also on its own, without three.js: procedural-planets/simulation)
 export * from './simulation.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.7.0';

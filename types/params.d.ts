@@ -179,6 +179,8 @@ export interface PlanetParams {
   bioJungle?: ColorInput;
   /** Regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off) — Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows Range 0..1. Default: 1. */
   biomeVariety?: number;
+  /** Natural colours: biomes grade into one another, vegetation thins with drought and altitude, quiet coasts (0 = flat biome colours) Range 0..1. Default: 0. */
+  biomeNatural?: number;
   /** Temperate rainforest (cool, very wet) Default: [0.08, 0.17, 0.1]. */
   bioRainforest?: ColorInput;
   /** Red rock / gravel desert (hot, dry uplands) Default: [0.66, 0.42, 0.27]. */
@@ -247,6 +249,8 @@ export interface PlanetParams {
   foamAmount?: number;
   /** Breaking crests in windy open water Range 0..1. Default: 0.3. */
   whitecaps?: number;
+  /** Width of the rivers of a simulated terrain (1 = to the simulation's scale, 0 = no rivers) Range 0..2. Default: 1. */
+  riverWidth?: number;
   /** 1 = molten (lava seas) — Self-lit liquid (lava seas); foam becomes cooled crust Range 0..1. Default: 0. */
   waterEmissive?: number;
   /** Render the volumetric cloud layer (and its shadows). Default: true. */
@@ -428,6 +432,7 @@ export interface ResolvedPlanetParams {
   bioSavanna: [number, number, number];
   bioJungle: [number, number, number];
   biomeVariety: number;
+  biomeNatural: number;
   bioRainforest: [number, number, number];
   bioRockDesert: [number, number, number];
   bioSaltFlat: [number, number, number];
@@ -462,6 +467,7 @@ export interface ResolvedPlanetParams {
   foamWidth: number;
   foamAmount: number;
   whitecaps: number;
+  riverWidth: number;
   waterEmissive: number;
   cloudsEnabled: boolean;
   cloudModel: string;

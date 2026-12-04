@@ -7,3 +7,4 @@ export {
 } from '../engine/sim/PlanetSimulation.js';
 export { encodeSimBake, decodeSimBake, frameBiomes, SIM_SEA_LEVEL, SIM_KM_RANGE } from '../engine/sim/simBake.js';
 export { BIOMES as SIM_BIOMES } from '../engine/sim/Climate.js';
+export { riverSegments, RIVER_STRIDE } from '../engine/sim/Rivers.js';

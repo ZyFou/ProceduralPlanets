@@ -1331,6 +1331,9 @@ vec3 shadeOcean(vec3 ro, vec3 rd, float tW, float tExit, float sceneT, bool noFl
     // lines under ~2 px fold into their mean
     brk = mix(brk, 0.08, smoothstep(0.15, 0.45, fp / (spacing * sqrt(NoVm))));
     foam = max(swash, max(patches * 0.75, brk * zone * 0.9));
+    // natural colours: a surf zone narrower than a pixel covers that share
+    // of it (no white line around every continent seen from orbit)
+    foam *= mix(1.0, min(uMetre * 60.0 * foamScale() / max(fp * 2.0, 1e-9), 1.0), uNatural);
   }
   // whitecaps: small blotches streaked along the wind on the big crests
   float capFade = 1.0 - smoothstep(0.18, 0.45, fp * 2.2 / max(uWaveSize, 0.01));

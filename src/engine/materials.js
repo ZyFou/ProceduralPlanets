@@ -65,6 +65,8 @@ export function createSharedUniforms(p) {
     uBioSavanna:    { value: v3(p.bioSavanna) },
     uBioJungle:     { value: v3(p.bioJungle) },
     uBiomeVariety:  { value: p.biomeVariety ?? 0 },
+    uNatural:       { value: p.biomeNatural ?? 0 },
+    uRiverWidth:    { value: p.riverWidth ?? 1 },
     uBioRainforest: { value: v3(p.bioRainforest ?? p.colForest) },
     uBioRockDesert: { value: v3(p.bioRockDesert ?? p.bioDesert) },
     uBioSaltFlat:   { value: v3(p.bioSaltFlat ?? p.bioDesert) },
@@ -205,7 +207,7 @@ export const UNIFORM_MAP = {
   biomeAmount: 'uBiomeAmount', tempBias: 'uTempBias', moistureScale: 'uMoistScale',
   bioTundra: 'uBioTundra', bioSteppe: 'uBioSteppe', bioTaiga: 'uBioTaiga',
   bioShrub: 'uBioShrub', bioDesert: 'uBioDesert', bioSavanna: 'uBioSavanna',
-  bioJungle: 'uBioJungle', biomeVariety: 'uBiomeVariety',
+  bioJungle: 'uBioJungle', biomeVariety: 'uBiomeVariety', biomeNatural: 'uNatural', riverWidth: 'uRiverWidth',
   bioRainforest: 'uBioRainforest', bioRockDesert: 'uBioRockDesert', bioSaltFlat: 'uBioSaltFlat',
   bioWetland: 'uBioWetland', bioAlpine: 'uBioAlpine',
   colDeep: 'uColDeep', colShallow: 'uColShallow', colSand: 'uColSand',
@@ -387,6 +389,37 @@ varying vec3 vLowGp;              // x: cont grad . (pw - seed), y: belt grad . 
 varying vec4 vClim;               // jitterNoise, moistNoise, their grad . dir
 varying vec3 vJitG, vMoistG;      // their gradients
 #endif
+uniform float uWaterSpec;
+
+// Fresh water lying on the ground (rivers): what shows through it, the sky
+// it mirrors and the sun's glint, like the sea's. bed: the water's own
+// colour, lit; n: the ground's normal (level across a river bed).
+vec3 freshWater(vec3 bed, vec3 n, vec3 up, vec3 wp, float fp, float depth, vec3 sun, vec3 sky) {
+  vec3 V = normalize(cameraPosition - wp);
+  // ripples a few metres long, drifting; they fold into roughness from afar
+  float s = max(uMetre * 9.0, 1e-6);
+  float near = 1.0 - smoothstep(0.15, 0.6, fp / s);
+  vec3 q = wp / s;
+  float t = uTime * 0.6;
+  vec3 rp = vec3(gnoise(q + vec3(t, 0.0, t * 0.7)), gnoise(q * 1.7 + vec3(3.1, t * 0.8, 0.0)), gnoise(q * 0.6 - vec3(0.0, t * 0.5, 7.3)));
+  vec3 nw = normalize(mix(up, n, 0.6) + (rp - up * dot(rp, up)) * 0.05 * near);
+  float rough = mix(0.34, 0.12, near);
+  float NoV = max(dot(nw, V), 1e-3);
+  vec3 L = uSunDir;
+  vec3 H = normalize(L + V);
+  float NoL = max(dot(nw, L), 0.0), NoH = max(dot(nw, H), 0.0), VoH = max(dot(V, H), 0.0);
+  float a2 = rough * rough;
+  float dd = NoH * NoH * (a2 - 1.0) + 1.0;
+  float D = a2 / (PI * dd * dd);
+  float k = rough * 0.5;
+  float G = NoL / (NoL * (1.0 - k) + k) * NoV / (NoV * (1.0 - k) + k);
+  float Fh = 0.02 + 0.98 * pow(1.0 - VoH, 5.0);
+  vec3 spec = sun * (D * G * Fh / (4.0 * NoV)) * uWaterSpec * step(0.0, dot(up, L));
+  float Fv = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+  float upR = max(dot(reflect(-V, nw), up), 0.0);
+  vec3 skyRefl = sky / PI * (1.0 + 2.5 * pow(1.0 - upR, 4.0));
+  return bed * (1.0 - Fv) + skyRefl * Fv + spec;
+}
 
 void main() {
   vec3 dir = normalize(vDir);
@@ -473,13 +506,16 @@ void main() {
   vec3 albedo = surfaceAlbedoL(dir, h, slope, cLow, mtn, det, false, 0.0, 0.0, zw, rock, snow, ledge);
   if (uTreeDensity > 0.0 && h > uSeaLevel) cover = treeCover(dir, h, slope, cLow, mtn, treeSp, treeDry, treeCold);
 #endif
+  // open water on the ground (rivers): no trees, gullies or bumps in it
+  vec2 fresh = gSurfWater;
+  cover *= 1.0 - fresh.x;
   albedo = forestFloor(albedo, cover, treeSp, distance(vWorldPos, cameraPosition));
 
   // drainage gullies: shading normal + albedo (above the sea, not under
   // deep snow)
   // (an if, not ?: — HLSL evaluates both sides of a select)
   vec4 gully = vec4(0.0);
-  if (h > uSeaLevel && snow < 0.95) gully = erosionGullies(vWorldPos, n, gt / r, fp, det) * (1.0 - snow);
+  if (h > uSeaLevel && snow < 0.95) gully = erosionGullies(vWorldPos, n, gt / r, fp, det) * (1.0 - snow) * (1.0 - fresh.x);
   n = normalize(n - gully.yzw);
   albedo = gullyTone(albedo, gully.x, snow, rock, det);
   albedo = paintedAlbedo(dir, albedo, rock, snow);
@@ -508,7 +544,9 @@ void main() {
   float diff = toonShade(ndl);
   // shallow seabed: caustics add to the direct sunlight
   if (h < uSeaLevel) diff *= 1.0 + seabedCaustics(vWorldPos, fp, (uSeaLevel - h) * uHeightScale);
-  vec3 col = albedo * (sun * diff + skyIrradiance(vWorldPos, nd)) / PI;
+  vec3 sky = skyIrradiance(vWorldPos, nd);
+  vec3 col = albedo * (sun * diff + sky) / PI;
+  if (fresh.x > 0.0) col = mix(col, freshWater(col, n, dir, vWorldPos, fp, fresh.y, sun, sky), fresh.x);
 
   gl_FragColor = vec4(col, 1.0);
 }

@@ -93,6 +93,7 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | `tempBias` | number | `0` | -1 – 1 | -1 frozen .. +1 scorching — Shifts the whole planet colder or hotter |
 | `moistureScale` | number | `2` | 0.5 – 5 | Frequency of the moisture field |
 | `biomeVariety` | number | `1` | 0 – 1 | Regional Earth biomes: rainforest, red desert, salt pans, wetlands, alpine (0 = off) — Earth-like extras: temperate rainforest, red rock desert, salt pans, wetlands, alpine meadows |
+| `biomeNatural` | number | `0` | 0 – 1 | Natural colours: biomes grade into one another, vegetation thins with drought and altitude, quiet coasts (0 = flat biome colours) |
 
 ### Cold biomes
 
@@ -176,6 +177,12 @@ them live with `planet.set({...})`, read them with `planet.get(key)`.
 | `waveSize` | number | `6` | 0.5 – 40 | Longest wavelength, world units |
 | `waveHeight` | number | `0.8` | 0 – 2 | Wave steepness / roughness — Steepness: calm mirror to rough sea |
 | `waveSpeed` | number | `1` | 0 – 3 | Wave animation speed. |
+
+### Rivers
+
+| Key | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `riverWidth` | number | `1` | 0 – 2 | Width of the rivers of a simulated terrain (1 = to the simulation's scale, 0 = no rivers) |
 
 ### Clouds
 
