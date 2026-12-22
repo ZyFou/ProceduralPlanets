@@ -2,7 +2,7 @@
 // Parameter keys live in ./params.d.ts (generated from the engine defaults).
 
 import type {
-  Object3D, Vector3, WebGLRenderer, WebGLRenderTarget, PerspectiveCamera, Group,
+  Object3D, Object3DEventMap, Vector3, WebGLRenderer, WebGLRenderTarget, PerspectiveCamera, Group,
   Raycaster, Intersection,
 } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -220,7 +220,7 @@ export interface ShaderResult { ok: boolean; error?: string }
  * like any object. It draws nothing through renderer.render(); a
  * PlanetRenderer draws it.
  */
-export class Planet extends Object3D {
+export class Planet extends Object3D<Object3DEventMap & { lightning: LightningEvent }> {
   constructor(options?: PlanetOptions);
   readonly isPlanet: true;
   /** 'terrestrial' | 'gas' | 'star' (Object3D.type is 'Planet'). */
@@ -292,8 +292,6 @@ export class Planet extends Object3D {
   transition(patch: PlanetParams, options?: { duration?: number }): this;
   /** Parameter keys with a transition still running. */
   readonly transitioning: string[];
-  addEventListener(type: 'lightning', listener: (event: LightningEvent) => void): void;
-  removeEventListener(type: 'lightning', listener: (event: LightningEvent) => void): void;
 
   /** Plain JSON, same shape as the studio's planet_preset.json. */
   serialize(): SerializedPlanet;
